@@ -215,9 +215,15 @@ def seen(y=-6):
                for x in (r.left + 60, (r.left + r.right) // 2, r.right - 60))
 
 
+def cleared():
+    """Win + D is on: the desktop is where the console window otherwise is."""
+    at = win.wintypes.POINT((place.left + place.right) // 2, place.top - 150)
+    return win._class(win.user32.GetAncestor(win.user32.WindowFromPoint(at), 2)) in win._DESKTOP
+
+
 def front():
     h = win.user32.GetForegroundWindow()
-    return f"front={win._class(h) if h else None} raised={dock.raised}"
+    return f"front={win._class(h) if h else None} raised={dock.raised} cleared={cleared()}"
 
 
 u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(win.wintypes.RECT)]
@@ -231,7 +237,12 @@ ImageGrab.grab().save(OUT / "bar_behind.png")
 check("behind the other windows", not seen(40) and seen(), front())       # the console covers its upper part
 desktop()
 ImageGrab.grab().save(OUT / "bar_desktop.png")
-check("on the desktop after Win+D", seen(40) and seen(), front())
+check("on the desktop after Win+D", cleared() and seen(40) and seen(), front())
+desktop()
+ImageGrab.grab().save(OUT / "bar_back.png")
+check("behind again after the second Win+D", not cleared() and not seen(40) and not dock.raised, front())
+desktop()
+check("and over the desktop once more", cleared() and seen(40) and seen(), front())
 done.unlink()
 app.started.clear()
 b = next(b for b in dock.boxes if b[4] == "game")
@@ -244,10 +255,9 @@ pump(0.5)
 check("a real click does not take the focus", win.user32.GetForegroundWindow() != hwnd)
 pump(3)
 check("and starts the game", done.exists())
-desktop()
-check("behind again after the second Win+D", not seen(40), front())
-desktop()
-check("and over the desktop once more", seen(40), front())
+for i in range(2):                                 # the game's window came and went: Win + D starts over
+    desktop()
+    check(f"Win+D after a game, {i + 1}", seen(40) == cleared(), front())
 note = subprocess.Popen(["mspaint"])
 pump(5)
 ImageGrab.grab().save(OUT / "bar_paint.png")
