@@ -1,4 +1,5 @@
-"""Maeshil Game GUI: an empty shelf the user fills with their own categories and games."""
+"""Maeshil Game GUI: a bar on the desktop, empty at first, that the user fills with their own
+categories and games."""
 
 import math
 import os
@@ -21,7 +22,6 @@ VERSION = "0.2.0"
 INSTANCE_PORT = 47394          # 47392 and 47393 belong to 매실락
 
 BG = "#0d0f12"
-HEAD = "#06070a"
 CARD = "#161a1f"
 LINE = "#262c33"
 BTN = "#1e232a"
@@ -48,7 +48,7 @@ def mix(a: tuple, b: tuple, t: float) -> tuple:
 
 
 def claim_single_instance(show: bool = True):
-    """The listening socket, or None after asking the app that is already on to show its window."""
+    """The listening socket, or None after asking the app that is already on to show its bar."""
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         srv.bind(("127.0.0.1", INSTANCE_PORT))
@@ -187,7 +187,7 @@ class FlatButton(tk.Label):
 
 
 class Dialog(tk.Toplevel):
-    """Small dark window over the main one. result stays None when it is closed."""
+    """Small dark window in the middle of the screen. result stays None when it is closed."""
 
     def __init__(self, app, title):
         super().__init__(app.root, bg=CARD, padx=app.px(24), pady=app.px(20))
@@ -195,16 +195,22 @@ class Dialog(tk.Toplevel):
         self.app, self.result = app, None
         self.title(title)
         self.resizable(False, False)
-        if app.root.winfo_viewable():
-            self.transient(app.root)
-        else:                                    # opened from the bar, there is no window behind it
-            self.attributes("-topmost", True)
+        self.attributes("-topmost", True)
         self.bind("<Escape>", lambda e: self.destroy())
         tk.Label(self, text=title, font=app.f_title, bg=CARD, fg=TEXT, anchor="w").pack(fill="x")
 
-    def note(self, text):
+    def note(self, text, width=360):
         tk.Label(self, text=text, font=self.app.f_norm, bg=CARD, fg=MUTED, anchor="w", justify="left",
-                 wraplength=self.app.px(360)).pack(fill="x", pady=(self.app.px(6), 0))
+                 wraplength=self.app.px(width)).pack(fill="x", pady=(self.app.px(6), 0))
+
+    def text_box(self, var):
+        px = self.app.px
+        box = tk.Frame(self, bg=BTN, highlightthickness=1, highlightbackground=LINE, highlightcolor=ACCENT)
+        box.pack(fill="x", pady=(px(14), 0))
+        e = tk.Entry(box, textvariable=var, font=self.app.f_norm, bg=BTN, fg=TEXT, insertbackground=TEXT,
+                     relief="flat", bd=0, width=36, highlightthickness=0)
+        e.pack(fill="x", padx=px(12), pady=px(9))
+        return e
 
     def buttons(self, *items):
         row = tk.Frame(self, bg=CARD)
@@ -218,11 +224,7 @@ class Dialog(tk.Toplevel):
 
     def run(self, focus=None):
         self.update_idletasks()
-        r = self.app.root
-        if r.winfo_viewable():
-            x, y, w, h = r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()
-        else:
-            x, y, w, h = self.app.screen()
+        x, y, w, h = self.app.screen()
         x += (w - self.winfo_reqwidth()) // 2
         y += (h - self.winfo_reqheight()) // 3
         self.geometry(f"+{max(0, x)}+{max(0, y)}")
@@ -244,7 +246,7 @@ class DesktopPicker(Dialog):
     def __init__(self, app, paths):
         super().__init__(app, "어떤 게임을 추가할까요?")
         px = app.px
-        self.note("바탕화면에 있는 것들이에요. 추가할 게임을 눌러 주세요. 여러 개도 돼요.")
+        self.note("바탕화면에 있는 것들이에요. 추가할 게임을 눌러 주세요. 여러 개도 돼요.", 540)
         self.paths, self.chosen = paths, []
         self.cw, self.ch = px(112), px(108)
         rows = math.ceil(len(paths) / self.COLS)
@@ -302,11 +304,66 @@ class DesktopPicker(Dialog):
             self.cv.yview_scroll((-1 if e.num == 4 or e.delta > 0 else 1) * self.app.px(60), "units")
 
 
+class Finder(Dialog):
+    """Type a part of a name, then Enter or a click starts the game."""
+
+    COLS, ROWS = 5, 2
+
+    def __init__(self, app):
+        super().__init__(app, "게임 찾기")
+        px = app.px
+        self.note("이름이나 초성을 쳐 보세요. Enter를 누르면 맨 앞 게임이 켜져요.", 640)
+        self.query = tk.StringVar()
+        self.entry = self.text_box(self.query)
+        self.entry.bind("<Return>", lambda e: self.found and self.done(self.found[0]["id"]))
+        self.cw, self.ch = px(138), px(130)
+        self.cv = tk.Canvas(self, bg=CARD, highlightthickness=0, width=self.cw * self.COLS, height=self.ch * self.ROWS)
+        self.cv.pack(pady=(px(14), 0))
+        self.cv.bind("<Motion>", self._motion)
+        self.cv.bind("<ButtonRelease-1>", self._click)
+        self.query.trace_add("write", lambda *a: self._draw())
+        self.found, self.hover = [], None
+        self._draw()
+
+    def _draw(self):
+        app, px, cv = self.app, self.app.px, self.cv
+        self.found = app.lib.pick("", self.query.get())
+        self.refs = []
+        cv.delete("all")
+        w, h = px(128), px(94)
+        for i, g in enumerate(self.found[:self.COLS * self.ROWS]):
+            x, y = (i % self.COLS) * self.cw + px(5), (i // self.COLS) * self.ch
+            self.refs.append(app._game(g, w, h, i == self.hover, CARD))
+            cv.create_image(x, y, image=self.refs[-1], anchor="nw")
+            cv.create_text(x + w // 2, y + h + px(14), font=app.f_small, fill=TEXT,
+                           text=app._ellipsis(g["name"], app.f_small, w - px(6)))
+        if not self.found:
+            cv.create_text(self.cw * self.COLS // 2, self.ch // 2, font=app.f_norm, fill=MUTED,
+                           text=f"'{self.query.get().strip()}' 게임이 없어요")
+
+    def _at(self, e):
+        i = e.y // self.ch * self.COLS + e.x // self.cw
+        return i if 0 <= e.x < self.cw * self.COLS and i < min(len(self.found), self.COLS * self.ROWS) else None
+
+    def _motion(self, e):
+        i = self._at(e)
+        self.cv.configure(cursor="" if i is None else "hand2")
+        if i != self.hover:
+            self.hover = i
+            self._draw()
+
+    def _click(self, e):
+        i = self._at(e)
+        if i is not None:
+            self.done(self.found[i]["id"])
+
+
 # ---------------------------------------------------------------- the bar on the desktop
 
 class Dock:
     """The bar along the bottom of the desktop, like the launcher in a PC방: categories in a strip,
-    the games of the chosen one above it. It lies behind other windows and never takes the focus."""
+    the games of the chosen one above it. It lies behind other windows and never takes the focus.
+    Hidden, only a small handle stays in the corner, so the icons under the bar can be used."""
 
     def __init__(self, app):
         self.app = app
@@ -321,7 +378,7 @@ class Dock:
         self.cat, self.hover, self.boxes = "", None, []
         self.off = {"game": 0, "cat": 0}         # how far each row is scrolled
         self.room = {"game": 0, "cat": 0}        # and how far it can be
-        self.on, self.raised, self.place, self.job = False, False, None, None
+        self.hidden, self.raised, self.place = False, False, None
         cv = self.cv
         cv.bind("<Motion>", self._motion)
         cv.bind("<Leave>", lambda e: self._set_hover(None))
@@ -331,23 +388,20 @@ class Dock:
             cv.bind(seq, self._wheel)
 
     def show(self):
-        self.on = True
         self._follow()
-        self.draw()
         self.win.deiconify()
         self.win.update_idletasks()
         self._tick()
 
-    def hide(self):
-        self.on = False
-        self.win.after_cancel(self.job)
-        self.win.withdraw()
+    def hide(self, hidden: bool = True):
+        self.hidden, self.hover = hidden, None
+        self.toast_lbl.place_forget()
+        self._follow()
 
     def _tick(self):
-        if self.on:
-            self._follow()
-            self.raised = win.keep_on_desktop(win.top_window(self.win), self.raised)
-            self.job = self.win.after(300, self._tick)
+        self._follow()
+        self.raised = win.keep_on_desktop(win.top_window(self.win), self.raised)
+        self.win.after(300, self._tick)
 
     def height(self) -> int:
         px = self.app.px
@@ -356,16 +410,17 @@ class Dock:
     def _follow(self):
         """Stay just above the taskbar, also after the screen or the taskbar changed."""
         x, y, w, h = self.app.screen()
-        place = (x, y + h - self.height(), w, self.height())
+        width, height = (self.app.px(84), self.app.px(30)) if self.hidden else (w, self.height())
+        place = (x + w - width - (self.app.px(12) if self.hidden else 0), y + h - height, width, height)
         if place != self.place:
             self.place = place
-            self.win.geometry(f"{w}x{place[3]}+{x}+{place[1]}")
+            self.win.geometry("%dx%d+%d+%d" % (width, height, place[0], place[1]))
             self.draw()
 
     # -- drawing
 
     def draw(self):
-        if not self.on or not self.place:
+        if not self.place:
             return
         app, px, cv = self.app, self.app.px, self.cv
         if self.cat and not app.lib.category(self.cat):
@@ -373,18 +428,33 @@ class Dock:
         cv.delete("all")
         self.boxes, self.refs = [], []
         width, height = self.place[2], self.place[3]
+        if self.hidden:
+            self._handle(width, height)
+            return
         cv.create_rectangle(0, 0, width, max(1, px(1)), fill=LINE, width=0)
         if app.lib.settings["dock_open"]:
             self._games(px(12), px(12), width - px(24))
         size, gap = px(72), px(8)
         y = height - size - px(12)
-        controls = [("add", "게임 추가"), ("big", "크게 보기"), ("set", "설정"),
-                    ("fold", "접기" if app.lib.settings["dock_open"] else "펼치기")]
+        controls = [("add", "게임 추가"), ("find", "찾기"), ("set", "설정"), ("hide", "숨기기")]
         right = width - px(12) - len(controls) * (size + gap) + gap
         self._tiles(px(12), y, right - gap * 2 - px(12), size)
         cv.create_rectangle(right - gap * 2, y, width, height, fill=BG, width=0)
         for i, (name, label) in enumerate(controls):
             self._control(right + i * (size + gap), y, size, name, label)
+
+    def _handle(self, w, h):
+        """What is left of the hidden bar."""
+        px, cv = self.app.px, self.cv
+        hov = self.hover == ("ctl", "unhide")
+        cv.create_rectangle(0, 0, w - 1, h - 1, fill=BTN_HOVER if hov else CARD, outline=LINE)
+        self._chevron(px(20), h // 2, px(6), -1, ACCENT)
+        cv.create_text(px(36), h // 2, text="게임", font=self.app.f_bold, fill=TEXT, anchor="w")
+        self.boxes = [(0, 0, w, h, "ctl", "unhide")]
+
+    def _chevron(self, cx, cy, a, d, color):
+        self.cv.create_line(cx - a, cy - d * a // 2, cx, cy + d * a // 2, cx + a, cy - d * a // 2, fill=color,
+                            width=max(1, self.app.px(2)))
 
     def _row(self, kind, x, avail, w, gap, count):
         """Remember how far the row can scroll; returns (index, x) of what is visible."""
@@ -475,11 +545,10 @@ class Dock:
         if name in ("add", "cat"):
             cv.create_line(cx - a, cy, cx + a, cy, fill=color, width=t)
             cv.create_line(cx, cy - a, cx, cy + a, fill=color, width=t)
-        elif name == "big":
-            for dx in (-1, 1):
-                for dy in (-1, 1):
-                    mx, my, s = cx + dx * px(5), cy + dy * px(5), px(3)
-                    cv.create_rectangle(mx - s, my - s, mx + s, my + s, fill=color, width=0)
+        elif name == "find":
+            r = px(6)
+            cv.create_oval(cx - r - px(2), cy - r - px(2), cx + r - px(2), cy + r - px(2), outline=color, width=t)
+            cv.create_line(cx + px(3), cy + px(3), cx + a, cy + a, fill=color, width=t)
         elif name == "set":
             for k, knob in ((-1, 3), (0, -3), (1, 1)):
                 ly = cy + k * px(6)
@@ -487,13 +556,12 @@ class Dock:
                 kx, s = cx + px(knob), px(3)
                 cv.create_oval(kx - s, ly - s, kx + s, ly + s, fill=color, outline="")
         else:
-            d = 1 if self.app.lib.settings["dock_open"] else -1
-            cv.create_line(cx - a, cy - d * px(4), cx, cy + d * px(4), cx + a, cy - d * px(4), fill=color, width=t)
+            self._chevron(cx, cy, a, 1, color)
         cv.create_text(cx, y + px(54), text=label, font=self.app.f_small, fill=TEXT if hov else MUTED)
         self.boxes.append((x, y, x + size, y + size, "ctl", name))
 
     def toast(self, text, ms=2600):
-        if not self.on:
+        if self.hidden:
             return
         self.toast_lbl.configure(text=text)
         self.toast_lbl.place(relx=0.5, y=self.app.px(12), anchor="n")
@@ -547,26 +615,31 @@ class Dock:
         elif i in ("add", "add2"):
             app.add_games(self.cat)
         elif i == "cat":
-            c = app.add_category(select=False)
+            c = app.add_category()
             if c:
                 self.cat, self.off["cat"] = c["id"], 10 ** 6
                 self.draw()
-        elif i == "big":
-            app.show()
+        elif i == "find":
+            app.find_game()
         elif i == "set":
             app.settings_menu(e.x_root, e.y_root)
-        elif i == "fold":
-            self._fold(app.lib.settings["dock_open"])
+        else:
+            self.hide(i == "hide")
 
     def _fold(self, fold):
         self.app.lib.set("dock_open", not fold)
         self._follow()
+
+    def show_last(self):
+        self._scroll("game", 10 ** 6)
 
     def _scroll(self, kind, by):
         self.off[kind] = max(0, min(self.off[kind] + by, self.room[kind]))
         self.draw()
 
     def _wheel(self, e):
+        if self.hidden:
+            return
         tiles = e.y > self.place[3] - self.app.px(84)
         self._scroll("cat" if tiles else "game", (-1 if e.num == 4 or e.delta > 0 else 1) * self.app.px(140))
 
@@ -579,13 +652,9 @@ class App:
         root.withdraw()
         self.lib = core.Library()
         self.scale = max(1.0, root.winfo_fpixels("1i") / 96)
-        self.current = ""                        # category id, '' = 전체
-        self.shown = []
-        self.hover = None                        # ("game", id) | ("cat", id)
         self.photos = {}
         self.images = {}
         self.started = {}
-        self.toast_job = None
         self.calls = queue.Queue()               # work other threads hand to the window's thread
         self.update_file, self.update_version = None, ""
 
@@ -596,32 +665,25 @@ class App:
         def f(size, bold=False):
             return tkfont.Font(family=fam, size=-self.px(size), weight="bold" if bold else "normal")
         self.f_norm, self.f_small, self.f_bold = f(13), f(12), f(13, True)
-        self.f_title, self.f_big, self.f_tile = f(17, True), f(24, True), f(17, True)
+        self.f_title = f(17, True)
 
         root.title(core.APP_NAME)
-        w = min(self.px(1080), root.winfo_screenwidth() - 40)
-        h = min(self.px(720), root.winfo_screenheight() - 100)
-        root.geometry(f"{w}x{h}")
-        root.minsize(self.px(720), self.px(480))
-        root.configure(bg=BG)
         try:
             root.iconbitmap(default=str(resource("icon.ico")))
         except Exception:
             pass
-        self._build()
-        dark_titlebar(root)
-        root.protocol("WM_DELETE_WINDOW", self.close)
-        root.bind("<Control-n>", lambda e: self.add_games())
-        root.bind("<Control-f>", lambda e: self.search.focus_set())
         root.report_callback_exception = self._crash
         self.dock = Dock(self)
+        self.toast = self.dock.toast
+        # after an update the bar comes back the way it was; after login it is always there
+        if self.lib.settings.get("stay_hidden"):
+            self.lib.set("stay_hidden", False)
+            self.dock.hide()
+        self.dock.show()
         if instance_sock is not None:
             threading.Thread(target=self._listen, args=(instance_sock,), daemon=True).start()
-        self.refresh()
-        if self.lib.settings["dock"]:
-            self.dock.show()
-        if not (bar_only and self.lib.settings["dock"]):
-            self.show()
+        if not bar_only:
+            root.after(400, self.show)
         self._drain()
         if not updater.disabled():
             threading.Thread(target=self._update_loop, daemon=True).start()
@@ -665,16 +727,11 @@ class App:
         return win.work_area() or (0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight())
 
     def show(self):
-        self.root.deiconify()
-        self.root.lift()
-        self.root.focus_force()
-
-    def close(self):
-        """The X button: with the bar on, only the window goes away."""
-        if self.lib.settings["dock"]:
-            self.root.withdraw()
-        else:
-            self.quit()
+        """The user started the app by hand: make sure they can see the bar."""
+        self.dock.hide(False)
+        self.root.update_idletasks()
+        if not self.root.grab_current() and win.covered(win.top_window(self.dock.win)):
+            win.show_desktop()
 
     def quit(self):
         if self.update_file and self.lib.settings["auto_update"]:
@@ -688,11 +745,9 @@ class App:
         m.configure(selectcolor=ACCENT)
         self.flags = {                           # Tk forgets the check marks if these are not kept
             "autostart": tk.BooleanVar(value=win.autostart()),
-            "dock": tk.BooleanVar(value=self.lib.settings["dock"]),
             "auto_update": tk.BooleanVar(value=self.lib.settings["auto_update"]),
         }
         m.add_checkbutton(label="컴퓨터를 켤 때 같이 켜기", variable=self.flags["autostart"], command=self._set_autostart)
-        m.add_checkbutton(label="바탕화면 아래에 보이기", variable=self.flags["dock"], command=self._set_dock)
         m.add_checkbutton(label="자동 업데이트", variable=self.flags["auto_update"],
                           command=lambda: self.lib.set("auto_update", self.flags["auto_update"].get()))
         m.add_command(label="업데이트 확인", command=self.check_update)
@@ -715,15 +770,6 @@ class App:
         else:
             self.toast("설정을 바꾸지 못했어요")
 
-    def _set_dock(self):
-        on = self.flags["dock"].get()
-        self.lib.set("dock", on)
-        if on:
-            self.dock.show()
-        else:
-            self.dock.hide()
-            self.show()                          # otherwise nothing would be left on the screen
-
     def _update_loop(self):
         time.sleep(updater.FIRST_CHECK)
         while True:
@@ -739,14 +785,14 @@ class App:
             time.sleep(updater.CHECK_EVERY)
 
     def _auto_install(self):
-        """Install when nobody would notice: only the bar is on and no full-screen game is running."""
+        """Install when nobody would notice: no dialog is open and no full-screen game is running."""
         if not self.update_file or not self.lib.settings["auto_update"]:
             return
-        if self.lib.settings["dock"] and not self.root.winfo_viewable() and not self.root.grab_current() \
-                and not win.busy():
+        if not self.root.grab_current() and not win.busy():
             n = self.lib.settings.get("update_tries", {}).get(self.update_version, 0)
             self.lib.set("update_tries", {self.update_version: n + 1})
             path, self.update_file = self.update_file, None
+            self.lib.set("stay_hidden", self.dock.hidden)
             updater.install(path, "/BAR")
         else:
             self.root.after(60000, self._auto_install)
@@ -772,11 +818,9 @@ class App:
                             "업데이트", danger=False):
             return
         self.toast("업데이트를 받는 중…", 60000)
-        after = "/SHOW" if self.root.winfo_viewable() else "/BAR"
-
         def work():
             try:
-                ok = updater.install(updater.download(info), after)
+                ok = updater.install(updater.download(info), "/BAR")
             except Exception as e:
                 core.log(f"업데이트 받기 실패: {e}")
                 ok = False
@@ -784,124 +828,11 @@ class App:
                 self.calls.put(lambda: self.message("업데이트를 하지 못했어요", "조금 뒤에 다시 해 주세요."))
         threading.Thread(target=work, daemon=True).start()
 
-    # ------------------------------------------------------------ layout
-
-    def _build(self):
-        px, r = self.px, self.root
-        head = tk.Frame(r, bg=HEAD, height=px(62))
-        head.pack(fill="x")
-        head.pack_propagate(False)
-        try:
-            im = Image.open(resource("assets/mark.png")).resize((px(34), px(34)), Image.LANCZOS)
-            self.logo = ImageTk.PhotoImage(im)
-            tk.Label(head, image=self.logo, bg=HEAD).pack(side="left", padx=(px(20), px(10)))
-        except OSError:
-            self.logo = None
-        tk.Label(head, text=core.APP_NAME, font=self.f_title, fg=TEXT, bg=HEAD).pack(side="left")
-        gear = FlatButton(head, self, "설정", lambda: self.settings_menu(gear.winfo_rootx(), gear.winfo_rooty() + gear.winfo_height()))
-        gear.pack(side="right", padx=(px(8), px(20)))
-        FlatButton(head, self, "+ 게임 추가", self.add_games, accent=True).pack(side="right", padx=(px(8), 0))
-        FlatButton(head, self, "+ 카테고리 추가", self.add_category).pack(side="right")
-
-        self.search_box = tk.Frame(head, bg=BTN, highlightthickness=1, highlightbackground=LINE, highlightcolor=ACCENT)
-        self.query = tk.StringVar()
-        self.search = tk.Entry(self.search_box, textvariable=self.query, font=self.f_norm, bg=BTN, fg=TEXT,
-                               insertbackground=TEXT, relief="flat", bd=0, width=24, highlightthickness=0)
-        self.search.pack(side="left", padx=px(12), pady=px(8))
-        self.hint = tk.Label(self.search_box, text="게임 찾기 (초성도 돼요)", font=self.f_norm, bg=BTN, fg=MUTED, cursor="xterm")
-        self.hint.place(x=px(11), rely=0.5, anchor="w")
-        self.hint.bind("<Button-1>", lambda e: self.search.focus_set())
-        self.query.trace_add("write", lambda *a: self._searched())
-        self.search.bind("<Return>", lambda e: self.shown and self.query.get().strip() and self.play(self.shown[0]["id"]))
-        self.search.bind("<Escape>", lambda e: self.query.set(""))
-        tk.Frame(r, bg=LINE, height=1).pack(fill="x")
-
-        self.band = tk.Canvas(r, bg=BG, highlightthickness=0, height=1)
-        self.body = tk.Frame(r, bg=BG)
-        self.body.pack(fill="both", expand=True)
-        self.grid = tk.Canvas(self.body, bg=BG, highlightthickness=0, yscrollincrement=1)
-        self.sbar = tk.Canvas(self.body, bg=BG, highlightthickness=0, width=px(12))
-        self.sbar.pack(side="right", fill="y")
-        self.grid.pack(side="left", fill="both", expand=True)
-        self.grid.configure(yscrollcommand=self._scrolled)
-        self.empty = tk.Frame(self.body, bg=BG)
-        self.toast_lbl = tk.Label(r, font=self.f_bold, bg="#2b333c", fg=TEXT, padx=px(18), pady=px(10))
-
-        self.band.bind("<Configure>", lambda e: self.draw_band())
-        self.grid.bind("<Configure>", lambda e: self.draw_grid())
-        for cv in (self.band, self.grid):
-            cv.bind("<Motion>", self._motion)
-            cv.bind("<Leave>", lambda e: self._set_hover(None))
-            cv.bind("<ButtonRelease-1>", self._click)
-            cv.bind("<ButtonRelease-3>", self._menu)
-        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.root.bind_all(seq, self._wheel)
-        self.sbar.bind("<Button-1>", self._bar_drag)
-        self.sbar.bind("<B1-Motion>", self._bar_drag)
-        self.cells, self.tiles = [], []
-        self.top_frac = (0.0, 1.0)
-
     # ------------------------------------------------------------ drawing
 
     def refresh(self):
-        """Redraw everything after the library changed."""
-        blank = not self.lib.games and not self.lib.categories
-        if self.current and not self.lib.category(self.current):
-            self.current = ""
-        if blank:
-            self.band.pack_forget()
-        elif not self.band.winfo_manager():
-            self.band.pack(fill="x", before=self.body, padx=self.px(20), pady=(self.px(18), 0))
-        if self.lib.games:
-            if not self.search_box.winfo_manager():
-                self.search_box.pack(side="right", padx=self.px(14))
-        else:
-            self.search_box.pack_forget()
-            if self.query.get():
-                self.query.set("")
-        self.shown = self.lib.pick(self.current, self.query.get())
-        self.draw_band()
-        self.draw_grid()
-        self._draw_empty()
+        """Redraw after the library changed."""
         self.dock.draw()
-
-    def _searched(self):
-        if self.query.get():
-            self.hint.place_forget()
-        else:
-            self.hint.place(x=self.px(11), rely=0.5, anchor="w")
-        self.shown = self.lib.pick(self.current, self.query.get())
-        self.grid.yview_moveto(0)
-        self.draw_grid()
-        self._draw_empty()
-
-    def _draw_empty(self):
-        """What to say when there is nothing to show, and the button that fixes it."""
-        for w in self.empty.winfo_children():
-            w.destroy()
-        if self.shown:
-            self.empty.place_forget()
-            return
-        px = self.px
-        q = self.query.get().strip()
-        cat = self.lib.category(self.current)
-        if q:
-            title, sub = f"'{q}' 게임이 없어요", "다른 이름으로 찾아 보세요."
-        elif not self.lib.games and not self.lib.categories:
-            title, sub = "아직 비어 있어요", "카테고리를 만들고, 좋아하는 게임을 골라서 채워 보세요."
-        elif cat:
-            title, sub = f"{cat['name']}에 게임이 없어요", "여기에 넣을 게임을 골라 주세요."
-        else:
-            title, sub = "아직 게임이 없어요", "바탕화면 바로가기나 게임 실행 파일을 고르면 여기에 올라와요."
-        tk.Label(self.empty, text=title, font=self.f_big, bg=BG, fg=TEXT).pack()
-        tk.Label(self.empty, text=sub, font=self.f_norm, bg=BG, fg=MUTED).pack(pady=(px(8), px(22)))
-        if not q:
-            row = tk.Frame(self.empty, bg=BG)
-            row.pack()
-            if not self.lib.categories:
-                FlatButton(row, self, "+ 카테고리 추가", self.add_category, pad=(20, 12)).pack(side="left", padx=px(5))
-            FlatButton(row, self, "+ 게임 추가", self.add_games, accent=True, pad=(20, 12)).pack(side="left", padx=px(5))
-        self.empty.place(relx=0.5, rely=0.44, anchor="center")
 
     def _image(self, g):
         """The saved PIL picture of a game, or None."""
@@ -930,40 +861,6 @@ class App:
             text = text[:-1]
         return text.rstrip() + "…"
 
-    def draw_band(self):
-        cv, px = self.band, self.px
-        cv.delete("all")
-        self.tiles = []
-        width = cv.winfo_width()
-        if width < 50 or not cv.winfo_manager():
-            return
-        items = [{"id": "", "name": "전체", "color": ALL_COLOR}] + self.lib.categories
-        gap, tile_h = px(8), px(84)
-        per_row = max(3, (width + gap) // (px(150) + gap))
-        per_row = min(per_row, max(len(items), 5))
-        rows = math.ceil(len(items) / per_row)
-        w = (width - gap * (per_row - 1)) // per_row
-        need = rows * tile_h + (rows - 1) * gap
-        if int(cv.cget("height")) != need:
-            cv.configure(height=need)
-        keep = []
-        for i, c in enumerate(items):
-            x, y = (i % per_row) * (w + gap), (i // per_row) * (tile_h + gap)
-            inside = self.lib.pick(c["id"])
-            on, hov = c["id"] == self.current, self.hover == ("cat", c["id"])
-            ph = self._tile(c, inside, w, tile_h, hov)
-            keep.append(ph)
-            cv.create_image(x, y, image=ph, anchor="nw")
-            cv.create_text(x + px(14), y + px(13), anchor="nw", font=self.f_tile, fill="#ffffff",
-                           text=self._ellipsis(c["name"], self.f_tile, w - px(28)))
-            cv.create_text(x + px(14), y + px(40), anchor="nw", font=self.f_small, fill="#ffffff", text=f"{len(inside)}개")
-            if on:
-                cv.create_rectangle(x + px(14), y + tile_h - px(12), x + px(42), y + tile_h - px(8), fill="#ffffff", width=0)
-            if hov and c["id"]:
-                self._dots(cv, x + w - px(22), y + px(20))
-            self.tiles.append((x, y, x + w, y + tile_h, c["id"]))
-        cv.photo_refs = keep
-
     def _tile(self, c, inside, w, h, hov):
         """The picture of a category tile, with the first game in it that has a picture."""
         first = next((g for g in inside if g.get("image")), None)
@@ -972,9 +869,9 @@ class App:
         key = ("tile", c["color"], first and first["image"], w, h, lift)
         return self._photo(key, lambda: rounded(tile_picture(c["color"], art, custom, w, h, lift), self.px(8), BG))
 
-    def _game(self, g, w, h, hov):
-        key = ("game", g["id"], g.get("image"), g["name"][:1], w, h, hov)
-        return self._photo(key, lambda: self._card(g, w, h, hov))
+    def _game(self, g, w, h, hov, back=BG):
+        key = ("game", g["id"], g.get("image"), g["name"][:1], w, h, hov, back)
+        return self._photo(key, lambda: self._card(g, w, h, hov, back))
 
     def _dots(self, cv, x, y):
         """The ⋯ menu button."""
@@ -984,45 +881,7 @@ class App:
             s = max(1, self.px(1.5))
             cv.create_oval(x + k * d - s, y - s, x + k * d + s, y + s, fill="#ffffff", outline="")
 
-    def _grid_size(self):
-        px, width = self.px, self.grid.winfo_width()
-        pad, gap = px(20), px(14)
-        inner = max(px(100), width - pad - px(8))
-        cols = max(2, (inner + gap) // (px(150) + gap))
-        w = min((inner - gap * (cols - 1)) // cols, px(210))
-        return pad, gap, cols, w, round(w * 0.92), px(40)
-
-    def draw_grid(self):
-        """Only the rows on screen are drawn, so hundreds of games stay quick."""
-        cv, px = self.grid, self.px
-        cv.delete("all")
-        self.cells = []
-        if cv.winfo_width() < 50:
-            return
-        pad, gap, cols, w, ih, th = self._grid_size()
-        row_h, top = ih + th + gap, px(18)
-        rows = math.ceil(len(self.shown) / cols)
-        total = max(top * 2 + rows * row_h, cv.winfo_height())
-        cv.configure(scrollregion=(0, 0, cv.winfo_width(), total))
-        y0 = cv.canvasy(0)
-        first = max(0, int((y0 - top) // row_h))
-        last = min(rows, int((y0 + cv.winfo_height() - top) // row_h) + 1)
-        keep = []
-        for i in range(first * cols, min(len(self.shown), last * cols)):
-            g = self.shown[i]
-            x, y = pad + (i % cols) * (w + gap), top + (i // cols) * row_h
-            hov = self.hover == ("game", g["id"])
-            ph = self._game(g, w, ih, hov)
-            keep.append(ph)
-            cv.create_image(x, y, image=ph, anchor="nw")
-            if hov:
-                self._dots(cv, x + w - px(20), y + px(20))
-            cv.create_text(x + px(2), y + ih + px(9), anchor="nw", font=self.f_bold, fill=TEXT,
-                           text=self._ellipsis(g["name"], self.f_bold, w - px(4)))
-            self.cells.append((x, y, x + w, y + ih + th - px(8), g["id"]))
-        cv.photo_refs = keep
-
-    def _card(self, g, w, h, hov):
+    def _card(self, g, w, h, hov, back):
         im = game_picture(self._image(g), bool(g.get("custom")), g["name"], w, h, self.font_path)
         if hov:
             im = Image.blend(im, Image.new("RGB", im.size, (0, 0, 0)), 0.35)
@@ -1035,81 +894,9 @@ class App:
             at = (w // 2 - r, h // 2 - r)
             im.paste(rgb(ACCENT), at, big.resize((r * 2, r * 2), Image.LANCZOS))
             im.paste(rgb(ON_ACCENT), at, tri.resize((r * 2, r * 2), Image.LANCZOS))
-        return rounded(im, self.px(10), BG)
+        return rounded(im, self.px(10), back)
 
-    # ------------------------------------------------------------ scrolling
-
-    def _scrolled(self, a, b):
-        a, b = float(a), float(b)
-        moved = (a, b) != self.top_frac
-        self.top_frac = (a, b)
-        self.sbar.delete("all")
-        if b - a < 0.999:
-            h, w = self.sbar.winfo_height(), self.sbar.winfo_width()
-            size = max(self.px(36), (b - a) * h)
-            y = (h - size) * a / max(1e-6, 1 - (b - a))
-            self.sbar.create_rectangle(self.px(3), y, w - self.px(3), y + size, fill="#39424c", width=0)
-        if moved and not getattr(self, "_redraw", None):
-            self._redraw = self.root.after_idle(self._scroll_redraw)
-
-    def _scroll_redraw(self):
-        self._redraw = None
-        self.draw_grid()
-
-    def _bar_drag(self, e):
-        a, b = self.top_frac
-        self.grid.yview_moveto(max(0, e.y / max(1, self.sbar.winfo_height()) - (b - a) / 2))
-
-    def _wheel(self, e):
-        if not str(e.widget).startswith((str(self.grid), str(self.band), str(self.empty), str(self.sbar))):
-            return                               # the bar and the dialogs scroll by themselves
-        if self.root.grab_current() or self.top_frac[1] - self.top_frac[0] >= 0.999:
-            return
-        step = -1 if e.num == 4 or e.delta > 0 else 1
-        times = max(1, abs(e.delta) // 120) if e.delta else 1
-        self.grid.yview_scroll(step * times * self.px(90), "units")
-
-    # ------------------------------------------------------------ mouse
-
-    def _hit(self, e):
-        """(kind, id, on the ⋯ button) under the mouse."""
-        kind, boxes = ("cat", self.tiles) if e.widget is self.band else ("game", self.cells)
-        x, y = e.widget.canvasx(e.x), e.widget.canvasy(e.y)
-        for x1, y1, x2, y2, i in boxes:
-            if x1 <= x < x2 and y1 <= y < y2:
-                off = self.px(22 if kind == "cat" else 20)
-                dots = abs(x - (x2 - off)) <= self.px(14) and abs(y - (y1 + self.px(20))) <= self.px(14)
-                return kind, i, dots and not (kind == "cat" and not i)
-        return None
-
-    def _set_hover(self, h):
-        if h == self.hover:
-            return
-        old, self.hover = self.hover, h
-        kinds = {x[0] for x in (old, h) if x}
-        if "cat" in kinds:
-            self.draw_band()
-        if "game" in kinds:
-            self.draw_grid()
-
-    def _motion(self, e):
-        hit = self._hit(e)
-        e.widget.configure(cursor="hand2" if hit else "")
-        self._set_hover(hit[:2] if hit else None)
-
-    def _click(self, e):
-        hit = self._hit(e)
-        if not hit:
-            return
-        kind, i, dots = hit
-        if dots:
-            self._menu(e)
-        elif kind == "game":
-            self.play(i)
-        else:
-            self.current = i
-            self.grid.yview_moveto(0)
-            self.refresh()
+    # ------------------------------------------------------------ menus
 
     def _popup(self, e, menu):
         try:
@@ -1121,10 +908,7 @@ class App:
         return tk.Menu(parent or self.root, tearoff=0, bg=BTN, fg=TEXT, activebackground="#2f4a2a",
                        activeforeground=TEXT, disabledforeground=MUTED, font=self.f_norm, bd=0, relief="flat")
 
-    def _menu(self, e, hit=None):
-        hit = hit or self._hit(e)
-        if not hit:
-            return
+    def _menu(self, e, hit):
         kind, i, _ = hit
         m = self._new_menu()
         if kind == "game":
@@ -1159,27 +943,12 @@ class App:
 
     # ------------------------------------------------------------ dialogs
 
-    def toast(self, text, ms=2600):
-        if not self.root.winfo_viewable():
-            self.dock.toast(text, ms)
-            return
-        self.toast_lbl.configure(text=text)
-        self.toast_lbl.place(relx=0.5, rely=1.0, y=-self.px(28), anchor="s")
-        self.toast_lbl.lift()
-        if self.toast_job:
-            self.root.after_cancel(self.toast_job)
-        self.toast_job = self.root.after(ms, self.toast_lbl.place_forget)
-
     def ask_text(self, title, note, value="", ok="확인"):
         d = Dialog(self, title)
         if note:
             d.note(note)
-        box = tk.Frame(d, bg=BTN, highlightthickness=1, highlightbackground=LINE, highlightcolor=ACCENT)
-        box.pack(fill="x", pady=(self.px(14), 0))
         var = tk.StringVar(value=value)
-        e = tk.Entry(box, textvariable=var, font=self.f_norm, bg=BTN, fg=TEXT, insertbackground=TEXT,
-                     relief="flat", bd=0, width=36, highlightthickness=0)
-        e.pack(fill="x", padx=self.px(12), pady=self.px(9))
+        e = d.text_box(var)
         e.select_range(0, "end")
         e.icursor("end")
 
@@ -1221,39 +990,44 @@ class App:
         def new():
             d.grab_release()
             d.withdraw()
-            c = self.add_category(select=False)
+            c = self.add_category()
             d.done(c["id"]) if c else d.destroy()
         d.buttons(dict(text="카테고리 없이 넣기", command=lambda: d.done("")), dict(text="+ 새 카테고리", command=new))
         return d.run()
 
     # ------------------------------------------------------------ actions
 
-    def add_category(self, select=True):
+    def find_game(self):
+        if not self.lib.games:
+            self.toast("아직 게임이 없어요. 먼저 게임을 추가해 주세요.")
+            return
+        d = Finder(self)
+        gid = d.run(d.entry)
+        if gid:
+            self.play(gid)
+
+    def add_category(self):
         name = self.ask_text("카테고리 추가", "예: FPS, RPG, 친구랑 하는 게임", ok="추가")
         if not name:
             return None
         c = self.lib.add_category(name)
-        if select:
-            self.current = c["id"]
-            self.query.set("")
         self.refresh()
         return c
 
-    def add_games(self, cat=None):
+    def add_games(self, cat=""):
         paths = win.desktop_games()
         chosen = DesktopPicker(self, paths).run() if paths else "browse"
         if chosen == "browse":
-            chosen = win.pick_games(win.top_window(self.root) if self.root.winfo_viewable() else 0)
+            chosen = win.pick_games()
         self.import_files(chosen or [], cat)
 
-    def import_files(self, paths, cat=None):
-        """Put the picked files on the shelf."""
+    def import_files(self, paths, cat=""):
+        """Put the picked files on the shelf, in the category if one is given."""
         good = [p for p in paths if Path(p).suffix.lower() in core.PLAYABLE]
         if not good:
             if paths:
                 self.message("추가할 수 없는 파일이에요", "게임 바로가기(.lnk, .url)나 실행 파일(.exe)을 골라 주세요.")
             return
-        cat = self.current if cat is None else cat
         if not cat and self.lib.categories:
             cat = self.ask_category(len(good))
             if cat is None:
@@ -1271,11 +1045,9 @@ class App:
                 icon = win.game_icon(p)
                 if icon is not None:
                     self.lib.set_image(g["id"], icon, custom=False)
-        self.query.set("")
         self.refresh()
         if new:
-            self.root.update_idletasks()
-            self.grid.yview_moveto(1.0)
+            self.dock.show_last()
         if failed:
             self.toast(f"{len(failed)}개는 읽지 못해서 못 넣었어요.")
         elif new:
@@ -1306,7 +1078,7 @@ class App:
         self.refresh()
 
     def move_to_new(self, gid):
-        c = self.add_category(select=False)
+        c = self.add_category()
         if c:
             self.move_game(gid, c["id"])
 
@@ -1360,7 +1132,7 @@ class App:
 
 
 def main():
-    bar_only = "--bar" in sys.argv[1:]           # how Windows starts it after login
+    bar_only = "--bar" in sys.argv[1:]           # how Windows starts it after login: other windows stay
     win.dpi_aware()
     sock = claim_single_instance(show=not bar_only)
     if sock is None:

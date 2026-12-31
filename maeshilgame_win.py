@@ -378,6 +378,22 @@ def keep_on_desktop(hwnd: int, raised: bool) -> bool:
     return raised
 
 
+def covered(hwnd: int) -> bool:
+    """Another window lies over a part of the bar."""
+    if not IS_WIN or not hwnd:
+        return False
+    r = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    return any(user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2) != hwnd
+               for x in (r.left + 8, (r.left + r.right) // 2, r.right - 8) for y in (r.top + 8, r.bottom - 8))
+
+
+def show_desktop() -> None:
+    """The same as Win + D."""
+    if IS_WIN:
+        shell32.ShellExecuteW(None, None, "shell:::{3080F90D-D7AD-11D9-BD98-0000947B0257}", None, None, 1)
+
+
 def busy() -> bool:
     """A full-screen game, video or presentation is on: not the time to restart anything."""
     if not IS_WIN:

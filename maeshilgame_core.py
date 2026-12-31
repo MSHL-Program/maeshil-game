@@ -20,8 +20,8 @@ PALETTE = ["#1c5fc4", "#6d9a12", "#c9921a", "#6a4fb3", "#1597cf", "#3f9a3a", "#d
 SHORTCUTS = {".lnk", ".url"}
 PLAYABLE = SHORTCUTS | {".exe", ".bat", ".cmd"}
 
-# dock: the bar at the bottom of the desktop, dock_open: with its row of games
-DEFAULT_SETTINGS = {"dock": True, "dock_open": True, "auto_update": True}
+# dock_open: the bar on the desktop has its row of games
+DEFAULT_SETTINGS = {"dock_open": True, "auto_update": True}
 
 # exe files whose name says little about the game
 EXE_NAMES = {

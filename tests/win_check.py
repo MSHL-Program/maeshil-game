@@ -123,7 +123,7 @@ def stuck():
     os._exit(1)
 
 
-watchdog = threading.Timer(230, stuck)
+watchdog = threading.Timer(280, stuck)
 watchdog.daemon = True
 watchdog.start()
 
@@ -150,9 +150,8 @@ print("[screen]")
 win.dpi_aware()
 root = tk.Tk()
 errors = []
-app = gui.App(root)
+app = gui.App(root, None, True)
 root.report_callback_exception = lambda *e: errors.append(e)
-root.attributes("-topmost", True)
 
 
 def screenshot(name):
@@ -163,7 +162,6 @@ def screenshot(name):
     ImageGrab.grab().save(OUT / name)
 
 
-screenshot("app_empty.png")
 picker = gui.DesktopPicker(app, listed * 4)
 picker.chosen = listed[:2]
 picker._draw()
@@ -174,17 +172,15 @@ screenshot("app_picker.png")
 picker.destroy()
 cat = app.lib.add_category("FPS")
 app.lib.add_category("친구랑 하는 게임")
-app.current = cat["id"]
-app.import_files([game, str(ko), str(url), str(SYS / "explorer.exe"), str(SYS / "System32" / "cmd.exe")])
-screenshot("app_games.png")
-check("5 games on the shelf", len(app.shown) == 5, [g["name"] for g in app.shown])
-check("all have a picture", all(app._image(g) is not None for g in app.shown))
+app.import_files([game, str(ko), str(url), str(SYS / "explorer.exe"), str(SYS / "System32" / "cmd.exe")], cat["id"])
+games = app.lib.pick(cat["id"])
+check("5 games on the shelf", len(games) == 5, [g["name"] for g in games])
+check("all have a picture", all(app._image(g) is not None for g in games))
 os.unlink(game)
-app.play(app.shown[0]["id"])
+app.play(games[0]["id"])
 check("starts with its arguments after the desktop is cleaned", wait_for(done.exists))
 root.update()
 root.destroy()
-
 
 
 def no_notes():
@@ -344,6 +340,127 @@ for i in range(8):                                 # a game's window comes and g
     print("\n".join("      " + t for t in trace))
     if not cleared():
         desktop()
+
+
+def click(x, y):
+    u.SetCursorPos(int(x), int(y))
+    pump(0.3)
+    u.mouse_event(2, 0, 0, 0, 0)
+    u.mouse_event(4, 0, 0, 0, 0)
+
+
+def middle(kind, name):
+    x1, y1, x2, y2 = next(b for b in dock.boxes if b[4:] == (kind, name))[:4]
+    return dock.place[0] + (x1 + x2) / 2, dock.place[1] + (y1 + y2) / 2
+
+
+def under(x, y):
+    return win.user32.GetAncestor(win.user32.WindowFromPoint(win.wintypes.POINT(int(x), int(y))), 2)
+
+
+def ours():
+    pid = win.wintypes.DWORD()
+    u.GetWindowThreadProcessId(ctypes.c_void_p(win.user32.GetForegroundWindow()), ctypes.byref(pid))
+    return pid.value == os.getpid()
+
+
+def key(*codes):
+    for k in codes:
+        u.keybd_event(k, 0, 0, 0)
+        u.keybd_event(k, 0, 2, 0)
+        time.sleep(0.05)
+
+
+def meanwhile(*steps):
+    """The steps run beside the menu or dialog that the next click opens."""
+    def run():
+        for wait, step in steps:
+            time.sleep(wait)
+            step()
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
+
+
+print("[hide]")
+click(*middle("ctl", "hide"))
+pump(1)
+corner = win.wintypes.RECT()
+u.GetWindowRect(hwnd, ctypes.byref(corner))
+ImageGrab.grab().save(OUT / "bar_hidden.png")
+free = [win._class(under(x, y)) in win._DESKTOP for x in (60, 300, 600) for y in (place.top + 40, place.bottom - 20)]
+check("the desktop under the hidden bar can be used", all(free), free)
+check("a small handle stays in the corner", corner.right - corner.left < 200 and corner.bottom == place.bottom
+      and under(corner.left + 20, corner.top + 10) == hwnd, (corner.left, corner.top, corner.right, corner.bottom))
+desktop()
+desktop()
+check("the handle is there after Win+D too", not cleared() or under(corner.left + 20, corner.top + 10) == hwnd, front())
+if not cleared():
+    desktop()
+click(*middle("ctl", "unhide"))
+pump(1)
+check("the handle brings the bar back", shown() and seen(40), state())
+
+print("[dialogs from the bar]")
+log = {}
+t = meanwhile((1.5, lambda: log.update(front=ours())), (0, lambda: ImageGrab.grab().save(OUT / "bar_find.png")),
+              (0, lambda: key(0x4F, 0x4E, 0x45)), (0.7, lambda: ImageGrab.grab().save(OUT / "bar_found.png")), (0, lambda: key(0x0D)))
+done.unlink(missing_ok=True)
+app.started.clear()
+click(*middle("ctl", "find"))
+pump(4)
+t.join()
+check("typing goes into the search at once", log.get("front") and wait_for(done.exists, 5), log)
+pump(1)
+if not cleared():
+    desktop()
+t = meanwhile((2, lambda: log.update(picker=ours())), (0, lambda: ImageGrab.grab().save(OUT / "bar_picker.png")), (0, lambda: key(0x1B)))
+click(*middle("ctl", "add"))
+pump(3.5)
+t.join()
+check("the game picker is in front, Esc closes it", log.get("picker") and not root.grab_current(), log)
+MENU = "#32768"
+menu = lambda: bool(u.FindWindowW(MENU, None)) and bool(u.IsWindowVisible(ctypes.c_void_p(u.FindWindowW(MENU, None))))
+
+
+def outside():
+    u.SetCursorPos(500, 200)
+    u.mouse_event(2, 0, 0, 0, 0)
+    u.mouse_event(4, 0, 0, 0, 0)
+
+
+t = meanwhile((1.5, lambda: log.update(menu=menu())), (0, lambda: ImageGrab.grab().save(OUT / "bar_menu.png")), (0, outside),
+              (1, lambda: log.update(left=menu())), (0, lambda: key(0x1B)))
+click(*middle("ctl", "set"))
+pump(3.5)
+t.join()
+check("the settings menu opens and closes when clicking elsewhere", log.get("menu") and log.get("left") is False, log)
+
+
+def cancel_image():
+    box = u.FindWindowW("#32770", "그림 고르기")
+    log.update(image=bool(box) and ours())
+    ImageGrab.grab().save(OUT / "bar_image.png")
+    if box:
+        u.PostMessageW(box, 0x0111, 2, 0)
+
+
+t = meanwhile((3, cancel_image))
+root.after(10, lambda: app.change_image(games[0]["id"]))
+pump(4.5)
+t.join()
+check("the picture window opens in front", log.get("image"), log)
+
+print("[starting it again by hand]")
+if cleared():
+    desktop()
+check("the bar is covered", win.covered(hwnd), state())
+app.show()
+pump(2.5)
+check("then the desktop comes up with the bar", cleared() and shown() and not win.covered(hwnd), state())
+app.show()
+pump(2)
+check("and stays when it is there already", cleared() and shown(), state())
 paint = subprocess.Popen(["mspaint"])
 pump(5)
 ImageGrab.grab().save(OUT / "bar_paint.png")
@@ -382,8 +499,8 @@ subprocess.run(["powershell", "-NoProfile", "-Command", "Invoke-CimMethod Win32_
                 f"-Arguments @{{CommandLine='\"{sys.executable}\" \"{alone}\"'}} | Out-Null"], stdin=subprocess.DEVNULL)
 time.sleep(6)
 for i in range(6):
-    for key in ([0x54] if i % 2 else []) + [0x44]:            # every other time from the taskbar (Win + T)
-        for k, up in ((0x5B, 0), (key, 0), (key, 2), (0x5B, 2)):
+    for letter in ([0x54] if i % 2 else []) + [0x44]:         # every other time from the taskbar (Win + T)
+        for k, up in ((0x5B, 0), (letter, 0), (letter, 2), (0x5B, 2)):
             u.keybd_event(k, 0, up, 0)
         time.sleep(0.5)
     time.sleep(1.5)

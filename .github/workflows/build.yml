@@ -25,8 +25,8 @@ jobs:
       - name: Run tests
         run: python tests/test_core.py
       - name: Check on Windows (file window, icons, starting a shortcut, screen, bar)
-        timeout-minutes: 5
-        run: python tests/win_check.py shots --print-shots
+        timeout-minutes: 6
+        run: python tests/win_check.py shots --print-shots --always
 
   build:
     runs-on: windows-latest
