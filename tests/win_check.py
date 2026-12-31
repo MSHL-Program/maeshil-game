@@ -283,19 +283,21 @@ ImageGrab.grab().save(OUT / "bar_desktop.png")
 check("on the desktop after Win+D", cleared() and shown() and seen(40) and seen(), state())
 desktop()
 ImageGrab.grab().save(OUT / "bar_back.png")
-check("behind again after the second Win+D", not cleared() and not seen(40) and not dock.raised, front())
+check("behind again after the second Win+D", not cleared() and not seen(40), state())
 desktop()
 check("and over the desktop once more", cleared() and shown() and seen(40) and seen(), state())
 
 
 def flips(seconds=3):
-    """How often the bar goes up and down: more than once is flicker."""
-    seen_states, end = [dock.raised], time.time() + seconds
+    """How often the left end of the bar comes and goes: more than once is flicker."""
+    at = win.wintypes.POINT(place.left + 60, place.bottom - 6)
+    states, end = [], time.time() + seconds
     while time.time() < end:
-        pump(0.05)
-        if dock.raised != seen_states[-1]:
-            seen_states.append(dock.raised)
-    return len(seen_states) - 1
+        pump(0.03)
+        now = win.user32.GetAncestor(win.user32.WindowFromPoint(at), 2) == hwnd
+        if not states or states[-1] != now:
+            states.append(now)
+    return len(states) - 1
 
 
 u.keybd_event(0x5B, 0, 0, 0)                       # the start menu over the cleared desktop
@@ -313,73 +315,13 @@ n = flips()
 check("no flicker with a dialog of the bar", n <= 2, f"{n} flips, {front()}")
 if not cleared():
     desktop()
+u.keybd_event(0x5B, 0, 0, 0)                       # the taskbar in use over the cleared desktop (Win + T)
+u.keybd_event(0x54, 0, 0, 0)
+u.keybd_event(0x54, 0, 2, 0)
+u.keybd_event(0x5B, 0, 2, 0)
+n = flips()
+check("no flicker with the taskbar in use", n <= 1 and shown(), f"{n} flips, {state()}")
 b = next(b for b in dock.boxes if b[4] == "game")
-joined, join = [], win._join_topmost
-
-
-def battery(bar, desk):
-    U, K, P = win.user32, ctypes.windll.kernel32, win.wintypes.POINT((place.left + place.right) // 2, place.bottom - 4)
-    pos = lambda after, flags=0x13: U.SetWindowPos(bar, after, 0, 0, 0, 0, flags)
-    over = lambda: U.GetAncestor(U.WindowFromPoint(P), 2) == bar
-    chain, at = [], desk
-    while at and len(chain) < 400:
-        chain.append(at)
-        at = U.GetWindow(at, 3)
-    vis = [f"{win._class(c)}:{U.GetWindowLongPtrW(c, -20):x}" for c in chain if U.IsWindowVisible(ctypes.c_void_p(c))]
-    print("      above the desktop:", len(chain), vis[:12], "bar in it:", bar in chain)
-    fg = U.GetForegroundWindow()
-    them, me = U.GetWindowThreadProcessId(ctypes.c_void_p(fg), None), K.GetCurrentThreadId()
-
-    def attached():
-        ok = U.AttachThreadInput(me, them, 1)
-        pos(-1)
-        U.AttachThreadInput(me, them, 0)
-        return ok
-
-    def hidden():
-        U.ShowWindow(ctypes.c_void_p(bar), 0)
-        pos(-1)
-        U.ShowWindow(ctypes.c_void_p(bar), 8)
-
-    def owned(owner):
-        U.SetWindowLongPtrW(bar, -8, owner)
-        pos(1)
-
-    ways = {
-        "plain": lambda: pos(-1),
-        "not topmost first": lambda: (pos(-2), pos(-1)),
-        "with activate": lambda: pos(-1, 0x3),
-        "with owner z": lambda: pos(-1, 0x13 | 0x200),
-        "async": lambda: (pos(-1, 0x13 | 0x4000), time.sleep(0.2)),
-        "above the desktop": lambda: pos(U.GetWindow(desk, 3) or 0),
-        "attach": attached,
-        "hidden": hidden,
-        "owned by the desktop": lambda: owned(desk),
-        "not owned again": lambda: owned(0),
-        "empty input": lambda: (U.mouse_event(1, 0, 0, 0, 0), time.sleep(0.05), pos(-1)),
-        "plain at the end": lambda: pos(-1),
-    }
-    for name, way in ways.items():
-        pos(-2)
-        pos(1)
-        before = over()
-        result = way()
-        time.sleep(0.05)
-        print(f"      {name}: before={before} after={over()} ex={U.GetWindowLongPtrW(bar, -20):x} returned={result}")
-    pos(-2)
-    pos(1)
-
-
-def noted(bar, desk):
-    if len(joined) in (0, 12):
-        battery(bar, desk)
-    again = win.user32.SetWindowPos(bar, -1, 0, 0, 0, 0, win._STAY)
-    print(f"    refused: SetWindowPos says {again}, desktop ex={win.user32.GetWindowLongPtrW(desk, -20):x}, {front()}")
-    joined.append(join(bar, desk))
-    return joined[-1]
-
-
-win._join_topmost = noted
 for i in range(8):                                 # a game's window comes and goes, then Win + D
     done.unlink(missing_ok=True)
     app.started.clear()
@@ -396,20 +338,18 @@ for i in range(8):                                 # a game's window comes and g
     print("   ", state())
     trace = desktop(3)
     ImageGrab.grab().save(OUT / f"bar_after{i + 1}.png")
-    ok = shown() if cleared() else not dock.raised
-    check(f"Win+D after a game, {i + 1}", ok, state())
+    blinks = [t.split("shown=")[1][:4] for t in trace]
+    blinks = sum(p != q for p, q in zip(blinks, blinks[1:]))
+    check(f"Win+D after a game, {i + 1}", (shown() if cleared() else not seen(40)) and blinks <= 2, f"{blinks} {state()}")
     print("\n".join("      " + t for t in trace))
     if not cleared():
         desktop()
-print(f"    Windows refused to raise the bar {len(joined)} times, the other way worked {sum(joined)} times")
-check("the other way works by itself", True if not cleared() else (
-    win.user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, win._STAY), win.user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, win._STAY),
-    join(hwnd, win.user32.GetAncestor(win.user32.WindowFromPoint(win.wintypes.POINT(place.left + 4, place.bottom - 4)), 2)),
-    pump(0.1), shown())[-1], state())
 paint = subprocess.Popen(["mspaint"])
 pump(5)
 ImageGrab.grab().save(OUT / "bar_paint.png")
-check("a window opened from the desktop is over the bar", not dock.raised, front())
+at = win.wintypes.POINT((place.left + place.right) // 2, place.top + 40)
+check("a window opened from the desktop is over the bar",
+      win._class(win.user32.GetAncestor(win.user32.WindowFromPoint(at), 2)) == "MSPaintApp", state())
 paint.kill()
 check("not busy on a normal desktop", not win.busy())
 check("autostart on", win.set_autostart(True, "test --bar") and win.autostart())
@@ -422,21 +362,14 @@ win.RUN_KEY = real
 root.destroy()
 
 print("[bar as after login]")
-# a program of its own, started by Windows and never touched: the kind Windows refuses to raise
-alone, refused, stop = OUT / "alone.py", OUT / "refused.txt", OUT / "stop.txt"
+# a program of its own, started by Windows and never touched
+alone, stop = OUT / "alone.py", OUT / "stop.txt"
 alone.write_text(f"""import os, sys
 os.environ["USERPROFILE"] = {str(Path.home())!r}
 sys.path.insert(0, {str(Path(gui.__file__).resolve().parent)!r})
 import tkinter as tk
 from pathlib import Path
 import maeshilgame_gui as gui, maeshilgame_win as win
-join = win._join_topmost
-def noted(*a):
-    ok = join(*a)
-    with open({str(refused)!r}, "a") as f:
-        f.write("worked " if ok else "failed ")
-    return ok
-win._join_topmost = noted
 win.dpi_aware()
 root = tk.Tk()
 app = gui.App(root, None, True)
@@ -455,8 +388,7 @@ for i in range(6):
         time.sleep(0.5)
     time.sleep(1.5)
     ImageGrab.grab().save(OUT / f"alone{i + 1}.png")
-    note = refused.read_text() if refused.exists() else "never"
-    check(f"Win+D {i + 1}", shown() or not cleared(), f"cleared={cleared()} shown={shown()} refused: {note}")
+    check(f"Win+D {i + 1}", shown() or not cleared(), f"cleared={cleared()} shown={shown()}")
 stop.write_text("")
 time.sleep(1.5)
 check("closed again", not shown())

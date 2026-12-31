@@ -308,6 +308,7 @@ if IS_WIN:
     user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
     user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     user32.GetWindow.argtypes, user32.GetWindow.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+    user32.IsWindowVisible.argtypes = user32.IsIconic.argtypes = [wintypes.HWND]
     user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     user32.SetWindowPos.argtypes = [wintypes.HWND, ctypes.c_ssize_t] + [ctypes.c_int] * 4 + [wintypes.UINT]
     user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -336,28 +337,26 @@ def _class(hwnd) -> str:
     return buf.value
 
 
-def _is_topmost(hwnd) -> bool:
-    return bool(user32.GetWindowLongPtrW(hwnd, -20) & 0x8)
-
-
-def _join_topmost(hwnd, desktop) -> bool:
-    """Put the window right behind the lowest topmost window over the desktop (often the taskbar)."""
-    above = user32.GetWindow(desktop, 3)                   # GW_HWNDPREV
-    for _ in range(500):
-        if not above:
-            break
-        if above != hwnd and _is_topmost(above):
-            user32.SetWindowPos(hwnd, above, 0, 0, 0, 0, _STAY)
-            if _is_topmost(hwnd):
+def _right_above_desktop(hwnd) -> bool:
+    """Nothing the user can see lies between the window and the desktop under it."""
+    below = user32.GetWindow(hwnd, 2)                      # GW_HWNDNEXT
+    while below:
+        if user32.IsWindowVisible(below) and not user32.IsIconic(below):
+            if _class(below) in _DESKTOP:
                 return True
-        above = user32.GetWindow(above, 3)
+            cloaked = ctypes.c_int()                       # a suspended store app says it is visible
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(below), 14, ctypes.byref(cloaked), 4)
+            if not cloaked.value:
+                return False
+        below = user32.GetWindow(below, 2)
     return False
 
 
 def keep_on_desktop(hwnd: int, raised: bool) -> bool:
-    """Called a few times a second. The bar lies on the desktop, behind every other window, and
-    clicking it does not bring it forward. 'Show desktop' (Win+D) puts the desktop itself over it;
-    then it is raised until another window is used. Returns whether it is raised now."""
+    """Called a few times a second. The bar lies right on the desktop, behind every other window,
+    and clicking it does not bring it forward. 'Show desktop' (Win+D) lifts the desktop over all
+    windows and so over the bar; then the bar follows it. Never topmost: it would cover windows
+    that are opened next and flicker while the taskbar is in use. Returns whether it followed."""
     if not IS_WIN or not hwnd:
         return False
     style = user32.GetWindowLongPtrW(hwnd, -20)
@@ -369,12 +368,11 @@ def keep_on_desktop(hwnd: int, raised: bool) -> bool:
     user32.GetWindowRect(hwnd, ctypes.byref(r))
     over = user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT((r.left + r.right) // 2, r.bottom - 4)), 2)
     if over != hwnd and _class(over) in _DESKTOP:
-        user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, _STAY)   # HWND_TOPMOST
-        # Windows silently ignores that from a program the user is not working with,
-        # like one that was started at login or that has just started a game
-        return _is_topmost(hwnd) or _join_topmost(hwnd, over)
-    if raised and _class(user32.GetForegroundWindow()) not in _DESKTOP:
-        user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, _STAY)   # HWND_NOTOPMOST
+        # without going to the bottom first Windows sometimes says yes and does nothing
+        user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, _STAY)
+        user32.SetWindowPos(hwnd, user32.GetWindow(over, 3) or 0, 0, 0, 0, 0, _STAY)   # behind what is over it
+        return True
+    if raised and not _right_above_desktop(hwnd):          # the windows are back
         user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, _STAY)
         return False
     return raised
