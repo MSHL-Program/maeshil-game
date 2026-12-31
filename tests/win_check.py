@@ -185,6 +185,20 @@ check("starts with its arguments after the desktop is cleaned", wait_for(done.ex
 root.update()
 root.destroy()
 
+
+
+def no_notes():
+    """The build machine shows a note about its paging file at some point; keep it out of the way."""
+    while True:
+        note = u.FindWindowW("#32770", "System Properties")
+        if note:
+            pid = win.wintypes.DWORD()
+            u.GetWindowThreadProcessId(ctypes.c_void_p(note), ctypes.byref(pid))
+            subprocess.run(["taskkill", "/F", "/PID", str(pid.value)], stdin=subprocess.DEVNULL, capture_output=True)
+        time.sleep(0.3)
+
+
+threading.Thread(target=no_notes, daemon=True).start()
 print("[bar]")
 root = tk.Tk()
 root.report_callback_exception = lambda *e: errors.append(e)
@@ -301,13 +315,17 @@ if not cleared():
     desktop()
 b = next(b for b in dock.boxes if b[4] == "game")
 joined, join = [], win._join_topmost
-win._join_topmost = lambda *a: joined.append(join(*a)) or joined[-1]
+
+
+def noted(bar, desk):
+    again = win.user32.SetWindowPos(bar, -1, 0, 0, 0, 0, win._STAY)
+    print(f"    refused: SetWindowPos says {again}, desktop ex={win.user32.GetWindowLongPtrW(desk, -20):x}, {front()}")
+    joined.append(join(bar, desk))
+    return joined[-1]
+
+
+win._join_topmost = noted
 for i in range(8):                                 # a game's window comes and goes, then Win + D
-    # the build machine shows a note about its paging file at some point; it is not part of this
-    note = u.FindWindowW("#32770", "System Properties")
-    if note:
-        u.PostMessageW(ctypes.c_void_p(note), 0x10, 0, 0)
-        pump(0.5)
     done.unlink(missing_ok=True)
     app.started.clear()
     u.SetCursorPos(place.left + b[0] + 30, place.top + b[1] + 30)
