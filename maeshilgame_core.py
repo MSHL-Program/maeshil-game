@@ -20,6 +20,9 @@ PALETTE = ["#1c5fc4", "#6d9a12", "#c9921a", "#6a4fb3", "#1597cf", "#3f9a3a", "#d
 SHORTCUTS = {".lnk", ".url"}
 PLAYABLE = SHORTCUTS | {".exe", ".bat", ".cmd"}
 
+# dock: the bar at the bottom of the desktop, dock_open: with its row of games
+DEFAULT_SETTINGS = {"dock": True, "dock_open": True, "auto_update": True}
+
 # exe files whose name says little about the game
 EXE_NAMES = {
     "leagueclient": "리그 오브 레전드", "valorant": "발로란트", "maplestory": "메이플스토리",
@@ -104,6 +107,7 @@ class Library:
         data = self._load()
         self.categories = [c for c in data.get("categories") or [] if c.get("id") and c.get("name")]
         self.games = [g for g in data.get("games") or [] if g.get("id") and g.get("launch")]
+        self.settings = {**DEFAULT_SETTINGS, **(data.get("settings") or {})}
 
     def _load(self) -> dict:
         try:
@@ -123,9 +127,13 @@ class Library:
     def save(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.file.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"categories": self.categories, "games": self.games},
+        tmp.write_text(json.dumps({"categories": self.categories, "games": self.games, "settings": self.settings},
                                   ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, self.file)
+
+    def set(self, key: str, value) -> None:
+        self.settings[key] = value
+        self.save()
 
     # -- categories
 

@@ -122,7 +122,7 @@ def stuck():
     os._exit(1)
 
 
-watchdog = threading.Timer(120, stuck)
+watchdog = threading.Timer(150, stuck)
 watchdog.daemon = True
 watchdog.start()
 
@@ -183,12 +183,74 @@ app.play(app.shown[0]["id"])
 check("starts with its arguments after the desktop is cleaned", wait_for(done.exists))
 root.update()
 root.destroy()
+
+print("[bar]")
+root = tk.Tk()
+root.report_callback_exception = lambda *e: errors.append(e)
+app = gui.App(root, None, bar_only=True)
+dock = app.dock
+hwnd = win.top_window(dock.win)
+
+
+def pump(seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        root.update()
+        time.sleep(0.02)
+
+
+def desktop():
+    subprocess.Popen(["powershell", "-NoProfile", "-Command",
+                      "(New-Object -ComObject Shell.Application).ToggleDesktop()"], stdin=subprocess.DEVNULL)
+    pump(5)
+
+
+def seen():
+    """The bar is what is on the screen at its place (not something over it)."""
+    r = win.wintypes.RECT()
+    u.GetWindowRect(hwnd, ctypes.byref(r))
+    return all(win.user32.GetAncestor(win.user32.WindowFromPoint(win.wintypes.POINT(x, r.bottom - 6)), 2) == hwnd
+               for x in (r.left + 40, (r.left + r.right) // 2, r.right - 40))
+
+
+u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(win.wintypes.RECT)]
+pump(1.5)
+x, y, w, h = win.work_area()
+place = win.wintypes.RECT()
+u.GetWindowRect(hwnd, ctypes.byref(place))
+check("only the bar, right above the taskbar", not root.winfo_viewable() and dock.win.winfo_viewable()
+      and (place.left, place.right, place.bottom) == (x, x + w, y + h), (place.left, place.top, place.right, place.bottom))
+ImageGrab.grab().save(OUT / "bar_behind.png")
+check("behind the other windows", not seen())
+desktop()
+ImageGrab.grab().save(OUT / "bar_desktop.png")
+check("on the desktop after Win+D", seen())
+done.unlink()
+app.started.clear()
+b = next(b for b in dock.boxes if b[4] == "game")
+front = win.user32.GetForegroundWindow()
+u.SetCursorPos(place.left + b[0] + 30, place.top + b[1] + 30)
+pump(0.5)
+ImageGrab.grab().save(OUT / "bar_hover.png")
+u.mouse_event(2, 0, 0, 0, 0)
+u.mouse_event(4, 0, 0, 0, 0)
+pump(0.5)
+check("a real click does not take the focus", win.user32.GetForegroundWindow() != hwnd)
+pump(3)
+check("and starts the game", done.exists())
+desktop()
+pump(1)
+check("goes behind again", not dock.raised, dock.raised)
+check("not busy on a normal desktop", not win.busy())
+check("autostart on", win.set_autostart(True, "test --bar") and win.autostart())
+check("autostart off", win.set_autostart(False) and not win.autostart())
+root.destroy()
 log = core.LOG_FILE.read_text(encoding="utf-8")
 print(log)
 check("no errors", not errors and "실패" not in log and "오류" not in log, errors)
 
 watchdog.cancel()
-if not all(RESULTS):
+if not all(RESULTS) or "--always" in sys.argv:
     print_shots()
 
 print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")

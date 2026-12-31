@@ -23,13 +23,20 @@ VIAddVersionKey /LANG=1042 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1042 "CompanyName" "MSHL"
 VIAddVersionKey /LANG=1042 "LegalCopyright" "© 2026 MSHL"
 
+!define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
+!include "Sections.nsh"
+
+Var IsUpdate
+Var After
 
 !define MUI_ICON "icon.ico"
 !define MUI_UNICON "icon.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "${APPNAME} 설치"
-!define MUI_WELCOMEPAGE_TEXT "${APPNAME}은 흩어져 있는 게임을 한 화면에 모아 주는 앱이에요.$\r$\n카테고리를 만들고 게임을 골라 넣으면 끝이에요.$\r$\n$\r$\n[다음]을 눌러 계속하세요."
+!define MUI_WELCOMEPAGE_TEXT "${APPNAME}은 흩어져 있는 게임을 한 화면에 모아 주는 앱이에요.$\r$\n컴퓨터를 켜면 PC방처럼 바탕화면 아래에 바로 나와요.$\r$\n$\r$\n[다음]을 눌러 계속하세요."
 !define MUI_COMPONENTSPAGE_NODESC
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "${APPNAME} 실행하기"
@@ -79,8 +86,13 @@ Section "바탕화면 바로가기" SecDesktop
   CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\icon.ico"
 SectionEnd
 
+Section "컴퓨터를 켤 때 같이 켜기 (권장)" SecAutostart
+  WriteRegStr HKCU "${RUN_KEY}" "MaeshilGame" '"$INSTDIR\${EXE}" --bar'
+SectionEnd
+
 Section "Uninstall"
   !insertmacro CloseApp
+  DeleteRegValue HKCU "${RUN_KEY}" "MaeshilGame"
   ; only our own files: the user may have picked a folder that holds other things
   Delete "$INSTDIR\${EXE}"
   RMDir /r "$INSTDIR\_internal"
@@ -98,3 +110,39 @@ Section "Uninstall"
     RMDir /r "$PROFILE\.maeshilgame"
   keep_data:
 SectionEnd
+
+; The app updates itself with "setup /S /UPDATE [/BAR | /SHOW]". The desktop shortcut and
+; autostart stay the way the user left them. /BAR and /SHOW say how to start the app again.
+Function .onInit
+  StrCpy $IsUpdate 0
+  StrCpy $After ""
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/UPDATE" $R1
+  IfErrors done
+  StrCpy $IsUpdate 1
+  !insertmacro UnselectSection ${SecDesktop}
+  ReadRegStr $R2 HKCU "${RUN_KEY}" "MaeshilGame"
+  StrCmp $R2 "" 0 keep_autostart
+    !insertmacro UnselectSection ${SecAutostart}
+  keep_autostart:
+  ClearErrors
+  ${GetOptions} $R0 "/BAR" $R1
+  IfErrors +2
+    StrCpy $After "bar"
+  ClearErrors
+  ${GetOptions} $R0 "/SHOW" $R1
+  IfErrors +2
+    StrCpy $After "show"
+  done:
+FunctionEnd
+
+Function .onInstSuccess
+  StrCmp $IsUpdate 1 0 end
+  StrCmp $After "bar" 0 +3
+    Exec '"$INSTDIR\${EXE}" --bar'
+    Goto end
+  StrCmp $After "show" 0 end
+    Exec '"$INSTDIR\${EXE}"'
+  end:
+FunctionEnd

@@ -293,3 +293,106 @@ def launch(path: str) -> str:
             return ""
         core.log(f"실행 실패: {e}")
         return "게임을 켜지 못했어요.\n바로가기를 직접 더블클릭했을 때도 켜지는지 확인해 주세요."
+
+
+# ---------------------------------------------------------------- the bar on the desktop
+
+RUN_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+RUN_NAME = "MaeshilGame"
+_DESKTOP = {"Progman", "WorkerW"}
+_STAY = 0x0001 | 0x0002 | 0x0010                 # SWP_NOSIZE | NOMOVE | NOACTIVATE
+
+if IS_WIN:
+    user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.SetWindowPos.argtypes = [wintypes.HWND, ctypes.c_ssize_t] + [ctypes.c_int] * 4 + [wintypes.UINT]
+    user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+    user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+
+
+def work_area():
+    """(x, y, w, h) of the main screen without the taskbar, or None."""
+    if not IS_WIN:
+        return None
+    r = wintypes.RECT()
+    if not user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0):
+        return None
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
+def top_window(widget) -> int:
+    return user32.GetAncestor(widget.winfo_id(), 2) if IS_WIN else 0
+
+
+def _class(hwnd) -> str:
+    buf = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(hwnd, buf, 64)
+    return buf.value
+
+
+def keep_on_desktop(hwnd: int, raised: bool) -> bool:
+    """Called a few times a second. The bar lies on the desktop, behind every other window, and
+    clicking it does not bring it forward. 'Show desktop' (Win+D) puts the desktop itself over it;
+    then it is raised until another window is used. Returns whether it is raised now."""
+    if not IS_WIN or not hwnd:
+        return False
+    style = user32.GetWindowLongPtrW(hwnd, -20)
+    want = (style | 0x08000000 | 0x80) & ~0x40000          # NOACTIVATE | TOOLWINDOW, not APPWINDOW
+    if style != want:
+        user32.SetWindowLongPtrW(hwnd, -20, want)
+        user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, _STAY)    # HWND_BOTTOM
+    r = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    over = user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT((r.left + r.right) // 2, r.bottom - 4)), 2)
+    if over != hwnd and _class(over) in _DESKTOP:
+        user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, _STAY)   # HWND_TOPMOST
+        return True
+    if raised and _class(user32.GetForegroundWindow()) not in _DESKTOP:
+        user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, _STAY)   # HWND_NOTOPMOST
+        user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, _STAY)
+        return False
+    return raised
+
+
+def busy() -> bool:
+    """A full-screen game, video or presentation is on: not the time to restart anything."""
+    if not IS_WIN:
+        return False
+    state = ctypes.c_int()
+    return shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value in (2, 3, 4)
+
+
+def autostart() -> bool:
+    if not IS_WIN:
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, RUN_NAME)
+            return True
+    except OSError:
+        return False
+
+
+def set_autostart(on: bool, command: str = "") -> bool:
+    if not IS_WIN:
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            if on:
+                winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, command)
+            else:
+                try:
+                    winreg.DeleteValue(k, RUN_NAME)
+                except FileNotFoundError:
+                    pass
+        return True
+    except OSError as e:
+        core.log(f"자동 실행 설정 실패: {e}")
+        return False

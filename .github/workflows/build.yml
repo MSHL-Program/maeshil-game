@@ -13,6 +13,7 @@ jobs:
     timeout-minutes: 20
     env:
       PYTHONIOENCODING: utf-8
+      MAESHILGAME_NO_UPDATE: "1"  # the app under test must not update itself
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -23,7 +24,7 @@ jobs:
         run: python tests/test_core.py
       - name: Check on Windows (file window, icons, starting a shortcut, screen)
         timeout-minutes: 4
-        run: python tests/win_check.py shots --print-shots
+        run: python tests/win_check.py shots --print-shots --always
       - name: Build exe
         run: >
           python -m PyInstaller --noconfirm --clean --onedir --windowed
@@ -53,12 +54,41 @@ jobs:
           if (-not $again.WaitForExit(15000)) { throw "a second copy stayed open" }
           Start-Process $setup -ArgumentList "/S" -Wait   # installing over a running copy
           if (-not $p.HasExited) { throw "installer did not close the running app" }
+
+          # autostart: Windows runs exactly this line after login
+          $run = { (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").MaeshilGame }
+          if ((& $run) -ne """$dir\MaeshilGame.exe"" --bar") { throw "autostart is wrong: $(& $run)" }
+          $on = { Get-CimInstance Win32_Process -Filter "Name='MaeshilGame.exe'" }
+          cmd /c "start """" $(& $run)"
+          Start-Sleep 6
+          if (@(& $on).Count -ne 1) { throw "autostart line did not start the app" }
+
+          # auto update: settings stay as they are and only the bar comes back
+          $desk = [Environment]::GetFolderPath("Desktop")
+          Remove-Item "$desk\Maeshil Game.lnk"
+          $before = (& $on).ProcessId
+          # -Wait would also wait for the app the installer starts, so wait for the installer only
+          (Start-Process $setup -ArgumentList "/S","/UPDATE","/BAR" -PassThru).WaitForExit()
+          Start-Sleep 6
+          $now = @(& $on)
+          if ($now.Count -ne 1 -or $now[0].ProcessId -eq $before) { throw "app did not come back after the update" }
+          if ($now[0].CommandLine -notmatch "--bar") { throw "came back with the window: $($now[0].CommandLine)" }
+          if (Test-Path "$desk\Maeshil Game.lnk") { throw "update made the desktop shortcut again" }
+          if (-not (& $run)) { throw "update dropped autostart" }
+          Remove-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" MaeshilGame
+          (Start-Process $setup -ArgumentList "/S","/UPDATE" -PassThru).WaitForExit()
+          Start-Sleep 3
+          if (& $run) { throw "update turned autostart on again" }
+          if (@(& $on).Count) { throw "app started although it was not asked to" }
+          Start-Process $setup -ArgumentList "/S" -Wait
+
           Set-Content "$dir\mine.txt" "x"                 # someone else's file must survive
           Start-Process "$dir\uninstall.exe" -ArgumentList "/S","_?=$dir" -Wait
           if (Test-Path "$dir\MaeshilGame.exe") { throw "exe left after uninstall" }
           if (Test-Path "$dir\_internal") { throw "_internal left after uninstall" }
           if (-not (Test-Path "$dir\mine.txt")) { throw "uninstall deleted a file that is not ours" }
-          Write-Host "install / run / uninstall OK"
+          if (& $run) { throw "autostart left after uninstall" }
+          Write-Host "install / run / update / uninstall OK"
       # A new number in VERSION on main makes the release, after everything above has passed.
       - name: Release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

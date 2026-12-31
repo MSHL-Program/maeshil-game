@@ -1,5 +1,7 @@
 """python tests/test_core.py"""
 
+import hashlib
+import io
 import json
 import os
 import sys
@@ -13,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PIL import Image  # noqa: E402
 
 import maeshilgame_core as core  # noqa: E402
+import maeshilgame_update as up  # noqa: E402
 import maeshilgame_win as win  # noqa: E402
 
 RESULTS = []
@@ -86,7 +89,11 @@ lib2.file.write_text("{broken", encoding="utf-8")
 lib3 = core.Library()
 check("a broken file is kept aside", lib3.games == [] and (lib3.dir / "library.broken.json").exists())
 lib3.save()
-check("and a new one is written", json.loads(lib3.file.read_text(encoding="utf-8")) == {"categories": [], "games": []})
+check("and a new one is written", json.loads(lib3.file.read_text(encoding="utf-8")) == {"categories": [], "games": [], "settings": core.DEFAULT_SETTINGS})
+lib3.set("dock", False)
+check("settings are remembered", core.Library().settings == {**core.DEFAULT_SETTINGS, "dock": False})
+lib3.file.write_text('{"categories": [], "games": []}', encoding="utf-8")
+check("a 0.1.0 file gets the new settings", core.Library().settings == core.DEFAULT_SETTINGS)
 
 print("[names]")
 for path, product, want in [
@@ -116,6 +123,38 @@ check("one file", win.split_picked("C:\\a\\롤.lnk\0\0junk") == ["C:\\a\\롤.lnk
 check("several files", win.split_picked("C:\\a\0x.lnk\0y.exe\0\0") == ["C:\\a\\x.lnk", "C:\\a\\y.exe"])
 check("drive root", win.split_picked("C:\\\0x.exe\0y.exe\0\0") == ["C:\\x.exe", "C:\\y.exe"])
 check("cancelled", win.split_picked("\0\0") == [])
+
+print("[update]")
+BODY = b"installer" * 1000
+SHA = hashlib.sha256(BODY).hexdigest()
+
+
+def release(version="0.9.0", **asset):
+    a = {"name": f"MaeshilGame_Setup_{version}.exe", "size": len(BODY), "digest": "sha256:" + SHA,
+         "browser_download_url": f"{up.DOWNLOAD_PREFIX}MaeshilGame-{version}/MaeshilGame_Setup_{version}.exe"}
+    return {"assets": [{"name": "notes.txt"}, {**a, **asset}]}
+
+
+info = up.pick_update(release(), "0.2.0")
+check("finds a newer version", info and info["version"] == "0.9.0" and info["sha256"] == SHA, info)
+check("0.10.0 is newer than 0.9.0", up.pick_update(release("0.10.0"), "0.9.0") is not None)
+check("same version is not", up.pick_update(release("0.2.0"), "0.2.0") is None)
+check("older version is not", up.pick_update(release("0.1.0"), "0.2.0") is None)
+check("draft is skipped", up.pick_update({**release(), "draft": True}, "0.2.0") is None)
+check("other address is refused", up.pick_update(release(browser_download_url="https://example.com/x.exe"), "0.2.0") is None)
+check("no checksum is refused", up.pick_update(release(digest=""), "0.2.0") is None)
+check("GitHub error page is fine", up.pick_update({"message": "Not Found"}, "0.2.0") is None)
+up._open = lambda url: io.BytesIO(BODY)
+path = up.download(info)
+check("downloads and checks", path.read_bytes() == BODY)
+path.unlink()
+up._open = lambda url: io.BytesIO(BODY[:-1] + b"X")
+try:
+    up.download(info)
+    check("changed file is refused", False)
+except ValueError:
+    check("changed file is refused", not path.exists() and not path.with_suffix(".part").exists())
+check("never runs outside the installed app", up.disabled())
 
 print("[version]")
 root = Path(__file__).resolve().parent.parent
