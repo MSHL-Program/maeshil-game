@@ -1,4 +1,4 @@
-"""Writes the file PyInstaller puts into MaeshilGame.exe as its name, version and maker
+"""Writes the file PyInstaller puts into MSHLbar.exe as its name, version and maker
 (Properties > Details in Windows): python tools/version_info.py build/version_info.txt"""
 
 import re
@@ -12,12 +12,12 @@ def text(version: str) -> str:
     numbers = tuple(int(x) for x in re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version).groups()) + (0,)
     fields = {
         "CompanyName": "MSHL",
-        "FileDescription": "Maeshil Game",
+        "FileDescription": "MSHLbar",
         "FileVersion": version,
-        "InternalName": "MaeshilGame",
+        "InternalName": "MSHLbar",
         "LegalCopyright": "© 2026 MSHL",
-        "OriginalFilename": "MaeshilGame.exe",
-        "ProductName": "Maeshil Game",
+        "OriginalFilename": "MSHLbar.exe",
+        "ProductName": "MSHLbar",
         "ProductVersion": version,
     }
     rows = ", ".join(f"StringStruct({k!r}, {v!r})" for k, v in fields.items())

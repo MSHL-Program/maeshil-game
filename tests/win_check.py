@@ -15,7 +15,7 @@ import winreg
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="매실 검사 "))
-PLAIN = Path(tempfile.mkdtemp(prefix="maeshilgame_"))
+PLAIN = Path(tempfile.mkdtemp(prefix="mshlbar_"))
 os.environ["USERPROFILE"] = str(TMP)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -23,9 +23,9 @@ import tkinter as tk  # noqa: E402
 
 from PIL import Image, ImageGrab  # noqa: E402
 
-import maeshilgame_core as core  # noqa: E402
-import maeshilgame_gui as gui  # noqa: E402
-import maeshilgame_win as win  # noqa: E402
+import mshlbar_core as core  # noqa: E402
+import mshlbar_gui as gui  # noqa: E402
+import mshlbar_win as win  # noqa: E402
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "shots").resolve()   # the file window moves the current folder
 OUT.mkdir(exist_ok=True)
@@ -469,10 +469,10 @@ paint.kill()
 check("not busy on a normal desktop", not win.busy())
 check("autostart on", win.set_autostart(True, "test --bar") and win.autostart())
 check("autostart off", win.set_autostart(False) and not win.autostart())
-real, win.RUN_KEY = win.RUN_KEY, "Software\\MaeshilGameTest\\Run"      # an account without a Run key
+real, win.RUN_KEY = win.RUN_KEY, "Software\\MSHLbarTest\\Run"      # an account without a Run key
 check("autostart on a new account", not win.autostart() and win.set_autostart(True, "x") and win.autostart())
 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, win.RUN_KEY)
-winreg.DeleteKey(winreg.HKEY_CURRENT_USER, "Software\\MaeshilGameTest")
+winreg.DeleteKey(winreg.HKEY_CURRENT_USER, "Software\\MSHLbarTest")
 win.RUN_KEY = real
 root.destroy()
 
@@ -484,7 +484,7 @@ os.environ["USERPROFILE"] = {str(Path.home())!r}
 sys.path.insert(0, {str(Path(gui.__file__).resolve().parent)!r})
 import tkinter as tk
 from pathlib import Path
-import maeshilgame_gui as gui, maeshilgame_win as win
+import mshlbar_gui as gui, mshlbar_win as win
 win.dpi_aware()
 root = tk.Tk()
 app = gui.App(root, None, True)

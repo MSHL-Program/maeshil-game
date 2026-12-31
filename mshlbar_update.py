@@ -1,6 +1,6 @@
 """Auto-update from this repository's GitHub releases.
 
-Asks GitHub for the latest release, downloads MaeshilGame_Setup_x.y.z.exe when it is newer,
+Asks GitHub for the latest release, downloads MSHLbar_Setup_x.y.z.exe when it is newer,
 checks its size and SHA-256 (GitHub publishes a digest for every release file) and runs it
 silently. Works only while the repository is public: the app carries no key of its own."""
 
@@ -14,12 +14,13 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-import maeshilgame_core as core
+import mshlbar_core as core
 
-REPO = "MSHL-Program/maeshil-game"
-API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
-DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
-ASSET_RE = re.compile(r"^MaeshilGame_Setup_(\d+\.\d+\.\d+)\.exe$")
+# The number stays the same when the repository gets another name, so installed copies keep finding it.
+API_URL = "https://api.github.com/repositories/1519473215/releases/latest"
+DOWNLOAD_PREFIXES = tuple(f"https://github.com/MSHL-Program/{name}/releases/download/"
+                          for name in ("maeshil-game", "MSHLbar"))
+ASSET_RE = re.compile(r"^MSHLbar_Setup_(\d+\.\d+\.\d+)\.exe$")
 CHECK_EVERY = 6 * 3600
 FIRST_CHECK = 60
 TIMEOUT = 20
@@ -37,7 +38,7 @@ def pick_update(release: dict, current: str):
     for a in release.get("assets") or []:
         m = ASSET_RE.match(a.get("name") or "")
         url, digest = a.get("browser_download_url") or "", a.get("digest") or ""
-        if not m or not url.startswith(DOWNLOAD_PREFIX) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        if not m or not url.startswith(DOWNLOAD_PREFIXES) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             continue
         new, now = parse_version(m.group(1)), parse_version(current)
         if new and now and new > now:
@@ -46,7 +47,7 @@ def pick_update(release: dict, current: str):
 
 
 def _open(url: str):
-    req = urllib.request.Request(url, headers={"User-Agent": "MaeshilGame-updater",
+    req = urllib.request.Request(url, headers={"User-Agent": "MSHLbar-updater",
                                                "Accept": "application/vnd.github+json"})
     return urllib.request.urlopen(req, timeout=TIMEOUT)
 
@@ -59,9 +60,9 @@ def check(current: str):
 
 def download(info: dict):
     """The checked installer on disk. Raises OSError / ValueError when anything is off."""
-    folder = Path(tempfile.gettempdir()) / "MaeshilGame_update"
+    folder = Path(tempfile.gettempdir()) / "MSHLbar_update"
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"MaeshilGame_Setup_{info['version']}.exe"
+    path = folder / f"MSHLbar_Setup_{info['version']}.exe"
     tmp = path.with_suffix(".part")
     h, size = hashlib.sha256(), 0
     try:
@@ -97,4 +98,4 @@ def install(path: Path, after: str = "") -> bool:
 
 def disabled() -> bool:
     """Only the installed app updates itself, and never while CI is testing it."""
-    return not getattr(sys, "frozen", False) or bool(os.environ.get("MAESHILGAME_NO_UPDATE"))
+    return not getattr(sys, "frozen", False) or bool(os.environ.get("MSHLBAR_NO_UPDATE"))

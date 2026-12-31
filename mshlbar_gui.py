@@ -1,4 +1,4 @@
-"""Maeshil Game GUI: a bar on the desktop, empty at first, that the user fills with their own
+"""MSHLbar GUI: a bar on the desktop, empty at first, that the user fills with their own
 categories and games."""
 
 import math
@@ -14,11 +14,11 @@ from tkinter import filedialog, font as tkfont
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageTk
 
-import maeshilgame_core as core
-import maeshilgame_update as updater
-import maeshilgame_win as win
+import mshlbar_core as core
+import mshlbar_update as updater
+import mshlbar_win as win
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 INSTANCE_PORT = 47394          # 47392 and 47393 belong to 매실락
 
 BG = "#0d0f12"
@@ -1099,7 +1099,7 @@ class App:
 
     def remove_game(self, gid):
         g = self.lib.game(gid)
-        if self.confirm(f"{g['name']}을(를) 목록에서 뺄까요?", "Maeshil Game 목록에서만 빠지고, 게임은 PC에서 지워지지 않아요.", "빼기"):
+        if self.confirm(f"{g['name']}을(를) 목록에서 뺄까요?", "MSHLbar 목록에서만 빠지고, 게임은 PC에서 지워지지 않아요.", "빼기"):
             self.lib.remove_game(gid)
             self.refresh()
 
@@ -1137,8 +1137,11 @@ def main():
     sock = claim_single_instance(show=not bar_only)
     if sock is None:
         return
+    moved = core.adopt_old_data()
     root = tk.Tk()
     App(root, sock, bar_only)
+    if moved:
+        core.log("Maeshil Game에서 쓰던 목록을 가져옴")
     root.mainloop()
 
 

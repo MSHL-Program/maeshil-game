@@ -12,15 +12,15 @@ if errorlevel 1 (
 echo [1/3] 필요한 패키지 설치 중...
 python -m pip install --upgrade pyinstaller==6.11.1 pillow || goto :fail
 
-echo [2/3] MaeshilGame.exe 만드는 중...
+echo [2/3] MSHLbar.exe 만드는 중...
 python tools\version_info.py build\version_info.txt || goto :fail
 python -m PyInstaller --noconfirm --clean --onedir --windowed ^
-  --name MaeshilGame ^
+  --name MSHLbar ^
   --icon icon.ico ^
   --version-file build\version_info.txt ^
   --add-data "icon.ico;." ^
   --add-data "assets\mark.png;assets" ^
-  maeshilgame_gui.py || goto :fail
+  mshlbar_gui.py || goto :fail
 
 echo [3/3] 설치 프로그램 만드는 중...
 set "NSIS="
@@ -42,8 +42,8 @@ if not defined NSIS (
 :done
 echo.
 echo 완료!
-echo   dist\MaeshilGame\MaeshilGame.exe      - 프로그램
-echo   dist\MaeshilGame_Setup_x.y.z.exe - 배포용 설치 프로그램
+echo   dist\MSHLbar\MSHLbar.exe      - 프로그램
+echo   dist\MSHLbar_Setup_x.y.z.exe - 배포용 설치 프로그램
 explorer dist
 pause
 exit /b 0

@@ -2,16 +2,16 @@
 SetCompressor /SOLID lzma
 
 !ifndef VERSION
-  !define VERSION "0.3.0"
+  !define VERSION "0.4.0"
 !endif
-!define APPNAME "Maeshil Game"
-!define EXE "MaeshilGame.exe"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MaeshilGame"
+!define APPNAME "MSHLbar"
+!define EXE "MSHLbar.exe"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MSHLbar"
 
 Name "${APPNAME}"
-OutFile "dist\MaeshilGame_Setup_${VERSION}.exe"
+OutFile "dist\MSHLbar_Setup_${VERSION}.exe"
 RequestExecutionLevel user
-InstallDir "$LOCALAPPDATA\Programs\MaeshilGame"
+InstallDir "$LOCALAPPDATA\Programs\MSHLbar"
 InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 BrandingText "${APPNAME} ${VERSION}"
 
@@ -36,7 +36,7 @@ Var After
 !define MUI_UNICON "icon.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "${APPNAME} 설치"
-!define MUI_WELCOMEPAGE_TEXT "${APPNAME}은 흩어져 있는 게임을 한 화면에 모아 주는 앱이에요.$\r$\n컴퓨터를 켜면 PC방처럼 바탕화면 아래에 바로 나와요.$\r$\n$\r$\n[다음]을 눌러 계속하세요."
+!define MUI_WELCOMEPAGE_TEXT "${APPNAME}는 흩어져 있는 게임을 한 화면에 모아 주는 앱이에요.$\r$\n컴퓨터를 켜면 PC방처럼 바탕화면 아래에 바로 나와요.$\r$\n$\r$\n[다음]을 눌러 계속하세요."
 !define MUI_COMPONENTSPAGE_NODESC
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "${APPNAME} 실행하기"
@@ -50,6 +50,33 @@ Var After
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Korean"
 
+; Up to 0.3.0 the app was called Maeshil Game. Its updater runs this installer, which then
+; takes the old one away. The app itself brings the list over (core.adopt_old_data).
+!define OLD_NAME "Maeshil Game"
+!define OLD_EXE "MaeshilGame.exe"
+!define OLD_RUN "MaeshilGame"
+!define OLD_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MaeshilGame"
+
+!macro RemoveOldName
+  nsExec::Exec 'taskkill /F /IM ${OLD_EXE}'
+  Pop $0
+  ReadRegStr $R5 HKCU "${OLD_UNINST_KEY}" "InstallLocation"
+  StrCmp $R5 "" old_files_done
+  IfFileExists "$R5\${OLD_EXE}" 0 old_files_done
+    Sleep 800
+    Delete "$R5\${OLD_EXE}"
+    RMDir /r "$R5\_internal"
+    Delete "$R5\icon.ico"
+    Delete "$R5\uninstall.exe"
+    RMDir "$R5"
+  old_files_done:
+  Delete "$SMPROGRAMS\${OLD_NAME}\${OLD_NAME}.lnk"
+  Delete "$SMPROGRAMS\${OLD_NAME}\${OLD_NAME} 제거.lnk"
+  RMDir "$SMPROGRAMS\${OLD_NAME}"
+  DeleteRegValue HKCU "${RUN_KEY}" "${OLD_RUN}"
+  DeleteRegKey HKCU "${OLD_UNINST_KEY}"
+!macroend
+
 !macro CloseApp
   nsExec::Exec 'taskkill /F /IM ${EXE}'
   Pop $0
@@ -59,12 +86,19 @@ Var After
 Section "${APPNAME} (필수)" SecMain
   SectionIn RO
   !insertmacro CloseApp
+  !insertmacro RemoveOldName
   SetOutPath "$INSTDIR"
   ; the old version's files must not mix with the new ones
   RMDir /r "$INSTDIR\_internal"
-  File /r "dist\MaeshilGame\*.*"
+  File /r "dist\MSHLbar\*.*"
   File "icon.ico"
   WriteUninstaller "$INSTDIR\uninstall.exe"
+
+  ; the old icon on the desktop turns into the new one, also when updating
+  IfFileExists "$DESKTOP\${OLD_NAME}.lnk" 0 no_old_icon
+    Delete "$DESKTOP\${OLD_NAME}.lnk"
+    CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\icon.ico"
+  no_old_icon:
 
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
   CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\icon.ico"
@@ -87,12 +121,12 @@ Section "바탕화면 바로가기" SecDesktop
 SectionEnd
 
 Section "컴퓨터를 켤 때 같이 켜기 (권장)" SecAutostart
-  WriteRegStr HKCU "${RUN_KEY}" "MaeshilGame" '"$INSTDIR\${EXE}" --bar'
+  WriteRegStr HKCU "${RUN_KEY}" "MSHLbar" '"$INSTDIR\${EXE}" --bar'
 SectionEnd
 
 Section "Uninstall"
   !insertmacro CloseApp
-  DeleteRegValue HKCU "${RUN_KEY}" "MaeshilGame"
+  DeleteRegValue HKCU "${RUN_KEY}" "MSHLbar"
   ; only our own files: the user may have picked a folder that holds other things
   Delete "$INSTDIR\${EXE}"
   RMDir /r "$INSTDIR\_internal"
@@ -106,8 +140,8 @@ Section "Uninstall"
   DeleteRegKey HKCU "${UNINST_KEY}"
 
   IfSilent keep_data
-  MessageBox MB_YESNO|MB_ICONQUESTION "Maeshil Game에 정리해 둔 게임 목록도 지울까요?$\r$\n(게임은 지워지지 않아요. 아니요를 누르면 다시 설치할 때 그대로 나와요)" IDNO keep_data
-    RMDir /r "$PROFILE\.maeshilgame"
+  MessageBox MB_YESNO|MB_ICONQUESTION "MSHLbar에 정리해 둔 게임 목록도 지울까요?$\r$\n(게임은 지워지지 않아요. 아니요를 누르면 다시 설치할 때 그대로 나와요)" IDNO keep_data
+    RMDir /r "$PROFILE\.mshlbar"
   keep_data:
 SectionEnd
 
@@ -122,7 +156,9 @@ Function .onInit
   IfErrors done
   StrCpy $IsUpdate 1
   !insertmacro UnselectSection ${SecDesktop}
-  ReadRegStr $R2 HKCU "${RUN_KEY}" "MaeshilGame"
+  ReadRegStr $R2 HKCU "${RUN_KEY}" "MSHLbar"
+  StrCmp $R2 "" 0 keep_autostart
+  ReadRegStr $R2 HKCU "${RUN_KEY}" "${OLD_RUN}"
   StrCmp $R2 "" 0 keep_autostart
     !insertmacro UnselectSection ${SecAutostart}
   keep_autostart:

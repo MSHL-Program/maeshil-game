@@ -1,4 +1,4 @@
-"""Maeshil Game core: the user's categories and games, and search.
+"""MSHLbar core: the user's categories and games, and search.
 
 Nothing here touches Windows or the screen, so it can be tested on any OS."""
 
@@ -11,8 +11,9 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-APP_NAME = "Maeshil Game"
-DATA_DIR = Path.home() / ".maeshilgame"
+APP_NAME = "MSHLbar"
+DATA_DIR = Path.home() / ".mshlbar"
+OLD_DATA_DIR = Path.home() / ".maeshilgame"      # the app was called Maeshil Game up to 0.3.0
 LOG_FILE = DATA_DIR / "log.txt"
 
 # Tile colors, handed out in order to new categories.
@@ -40,6 +41,26 @@ def log(msg: str) -> None:
             f.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}\n")
     except OSError:
         pass
+
+
+def adopt_old_data(new: Path = None, old: Path = None) -> bool:
+    """Brings the list over from the time the app was called Maeshil Game. Call it before anything
+    is written to DATA_DIR. The old folder is only left behind when it could not be moved."""
+    new, old = Path(new or DATA_DIR), Path(old or OLD_DATA_DIR)
+    if (new / "library.json").exists() or not (old / "library.json").is_file():
+        return False
+    try:
+        if new.exists():
+            raise OSError("the new folder is already there")
+        os.rename(old, new)
+    except OSError:
+        try:                                     # the list itself comes last: without it this runs again
+            shutil.copytree(old, new, dirs_exist_ok=True, ignore=lambda d, _: ["library.json"] if Path(d) == old else [])
+            shutil.copyfile(old / "library.json", new / "library.json")
+        except OSError as e:
+            log(f"옛 목록을 가져오지 못함: {e}")
+            return False
+    return True
 
 
 # ---------------------------------------------------------------- search
@@ -108,6 +129,10 @@ class Library:
         self.categories = [c for c in data.get("categories") or [] if c.get("id") and c.get("name")]
         self.games = [g for g in data.get("games") or [] if g.get("id") and g.get("launch")]
         self.settings = {**DEFAULT_SETTINGS, **(data.get("settings") or {})}
+        for g in self.games:                     # the folder may have moved since the shortcut was copied
+            own = self.dir / "shortcuts" / re.split(r"[\\/]", g["launch"])[-1]
+            if own.suffix.lower() in SHORTCUTS and own.is_file():
+                g["launch"] = str(own)
 
     def _load(self) -> dict:
         try:

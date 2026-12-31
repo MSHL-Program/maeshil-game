@@ -1,11 +1,9 @@
 name: Auto update check
 
-# Builds the app with an old version number, starts it like after login and waits until it has
-# replaced itself with the latest release. Run it by hand after a release.
+# Starts an old version like after login and waits until it has replaced itself with the latest
+# release. Run it by hand after a release.
 on:
   workflow_dispatch:
-  push:
-    paths: [".github/workflows/update-check.yml"]
 
 permissions:
   contents: read
@@ -14,37 +12,55 @@ jobs:
   update:
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # this code with an old number, and the last version that was called Maeshil Game
+        from: [MSHLbar, MaeshilGame]
     env:
       PYTHONIOENCODING: utf-8
+      FROM: ${{ matrix.from }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
+        if: matrix.from == 'MSHLbar'
         with:
           python-version: "3.12"
-      - run: python -m pip install pyinstaller==6.11.1 pillow
       - name: Build the old version
+        if: matrix.from == 'MSHLbar'
         shell: pwsh
         run: |
-          python -c "import re,pathlib as p; f=p.Path('maeshilgame_gui.py'); f.write_text(re.sub(r'(?m)^VERSION = .*', 'VERSION = \"0.0.1\"', f.read_text('utf-8')), 'utf-8')"
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name MaeshilGame --icon icon.ico --add-data "icon.ico;." --add-data "assets\mark.png;assets" maeshilgame_gui.py
+          python -m pip install pyinstaller==6.11.1 pillow
+          python -c "import re,pathlib as p; f=p.Path('mshlbar_gui.py'); f.write_text(re.sub(r'(?m)^VERSION = .*', 'VERSION = \"0.0.1\"', f.read_text('utf-8')), 'utf-8')"
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name MSHLbar --icon icon.ico --add-data "icon.ico;." --add-data "assets\mark.png;assets" mshlbar_gui.py
           if ($LASTEXITCODE) { throw "build failed" }
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs" | Out-Null
+          Copy-Item -Recurse dist\MSHLbar "$env:LOCALAPPDATA\Programs\MSHLbar"
+      - name: Install Maeshil Game 0.3.0
+        if: matrix.from == 'MaeshilGame'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download MaeshilGame-0.3.0 --pattern "*.exe" --dir old
+          Start-Process "old\MaeshilGame_Setup_0.3.0.exe" -ArgumentList "/S" -Wait
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.maeshilgame" | Out-Null
+          [IO.File]::WriteAllText("$env:USERPROFILE\.maeshilgame\library.json", '{"categories": [{"id": "c1", "name": "FPS", "color": "#1c5fc4"}]}')
       - name: Wait until it has updated itself
         shell: pwsh
         run: |
-          $dir = "$env:LOCALAPPDATA\Programs\MaeshilGame"
-          New-Item -ItemType Directory -Force (Split-Path $dir) | Out-Null
-          Copy-Item -Recurse dist\MaeshilGame $dir
-          Start-Process "$dir\MaeshilGame.exe" -ArgumentList "--bar"
-          $file = "$env:USERPROFILE\.maeshilgame\log.txt"
+          Start-Process "$env:LOCALAPPDATA\Programs\$env:FROM\$env:FROM.exe" -ArgumentList "--bar"
+          $file = "$env:USERPROFILE\.mshlbar\log.txt"
           foreach ($i in 1..48) {
             Start-Sleep 5
-            $log = Get-Content $file -Raw -Encoding utf8
-            $new = [regex]::Matches($log, "시작 \(v([\d.]+)") | Where-Object { $_.Groups[1].Value -ne "0.0.1" }
+            $log = Get-Content $file -Raw -Encoding utf8 -ErrorAction SilentlyContinue
+            $new = [regex]::Matches("$log", "시작 \(v([\d.]+)") | Where-Object { $_.Groups[1].Value -notin "0.0.1", "0.3.0" }
             if ($new) { break }
           }
           Write-Host $log
           if (-not $new) { throw "it did not update itself" }
           Start-Sleep 3
-          $on = @(Get-CimInstance Win32_Process -Filter "Name='MaeshilGame.exe'")
-          if ($on.Count -ne 1 -or $on[0].CommandLine -notmatch "--bar") { throw "the new version is not running with its bar" }
+          $on = @(Get-CimInstance Win32_Process -Filter "Name='MSHLbar.exe' OR Name='MaeshilGame.exe'")
+          if ($on.Count -ne 1 -or $on[0].Name -ne "MSHLbar.exe" -or $on[0].CommandLine -notmatch "--bar") { throw "the new version is not running with its bar" }
+          if ($env:FROM -eq "MaeshilGame" -and $log -notmatch "카테고리 1개") { throw "the list did not come over" }
           Write-Host "updated itself to $($new[0].Groups[1].Value) and is running"

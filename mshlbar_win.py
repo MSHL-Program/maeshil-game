@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from uuid import UUID
 
-import maeshilgame_core as core
+import mshlbar_core as core
 
 IS_WIN = os.name == "nt"
 if IS_WIN:
@@ -298,7 +298,7 @@ def launch(path: str) -> str:
 # ---------------------------------------------------------------- the bar on the desktop
 
 RUN_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
-RUN_NAME = "MaeshilGame"
+RUN_NAME = "MSHLbar"
 _DESKTOP = {"Progman", "WorkerW"}
 _STAY = 0x0001 | 0x0002 | 0x0010                 # SWP_NOSIZE | NOMOVE | NOACTIVATE
 

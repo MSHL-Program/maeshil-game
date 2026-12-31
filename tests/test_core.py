@@ -8,15 +8,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-TMP = Path(tempfile.mkdtemp(prefix="maeshilgame_test_"))
+TMP = Path(tempfile.mkdtemp(prefix="mshlbar_test_"))
 os.environ["HOME"] = os.environ["USERPROFILE"] = str(TMP)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image  # noqa: E402
 
-import maeshilgame_core as core  # noqa: E402
-import maeshilgame_update as up  # noqa: E402
-import maeshilgame_win as win  # noqa: E402
+import mshlbar_core as core  # noqa: E402
+import mshlbar_update as up  # noqa: E402
+import mshlbar_win as win  # noqa: E402
 
 RESULTS = []
 
@@ -106,6 +106,37 @@ for path, product, want in [
 ]:
     check(f"{path} -> {want}", core.guess_name(path, product) == want, core.guess_name(path, product))
 
+print("[from Maeshil Game]")
+
+
+def old_folder(name):
+    """What 0.3.0 left on disk: a category, a shortcut that was copied and an exe."""
+    d = TMP / name
+    lib = core.Library(d)
+    cat = lib.add_category("FPS")["id"]
+    lib.add_game(make("롤.lnk", b"shortcut"), cat)
+    g, _ = lib.add_game(make("old.exe"))
+    lib.set_image(g["id"], Image.new("RGB", (4, 4)), True)
+    return d
+
+
+def same_list(d):
+    lib = core.Library(d)
+    a, b = lib.games
+    return (len(lib.categories) == 1 and Path(a["launch"]) == d / "shortcuts" / Path(a["launch"]).name
+            and Path(a["launch"]).read_bytes() == b"shortcut" and lib.image_path(b).is_file())
+
+
+old, new = old_folder("old1"), TMP / "new1"
+check("the list moves over", core.adopt_old_data(new, old) and same_list(new) and not old.exists())
+check("only once", not core.adopt_old_data(new, old_folder("old1b")) and same_list(new))
+old, new = old_folder("old2"), TMP / "new2"
+new.mkdir()
+(new / "log.txt").write_text("x")
+check("also into a folder that is there already", core.adopt_old_data(new, old) and same_list(new)
+      and (new / "log.txt").read_text() == "x")
+check("nothing to move on a new PC", not core.adopt_old_data(TMP / "new3", TMP / "nothing") and not (TMP / "new3").exists())
+
 print("[search]")
 for q, t, want in [
     ("ㄹㄱ", "리그 오브 레전드", 2), ("ㄹㄱㅇㅂ", "리그 오브 레전드", 2), ("레전드", "리그 오브 레전드", 1),
@@ -130,8 +161,8 @@ SHA = hashlib.sha256(BODY).hexdigest()
 
 
 def release(version="0.9.0", **asset):
-    a = {"name": f"MaeshilGame_Setup_{version}.exe", "size": len(BODY), "digest": "sha256:" + SHA,
-         "browser_download_url": f"{up.DOWNLOAD_PREFIX}MaeshilGame-{version}/MaeshilGame_Setup_{version}.exe"}
+    a = {"name": f"MSHLbar_Setup_{version}.exe", "size": len(BODY), "digest": "sha256:" + SHA,
+         "browser_download_url": f"{up.DOWNLOAD_PREFIXES[0]}MSHLbar-{version}/MSHLbar_Setup_{version}.exe"}
     return {"assets": [{"name": "notes.txt"}, {**a, **asset}]}
 
 
@@ -142,6 +173,10 @@ check("same version is not", up.pick_update(release("0.2.0"), "0.2.0") is None)
 check("older version is not", up.pick_update(release("0.1.0"), "0.2.0") is None)
 check("draft is skipped", up.pick_update({**release(), "draft": True}, "0.2.0") is None)
 check("other address is refused", up.pick_update(release(browser_download_url="https://example.com/x.exe"), "0.2.0") is None)
+check("the repository may get its new name", up.pick_update(release(
+    browser_download_url=f"{up.DOWNLOAD_PREFIXES[1]}MSHLbar-0.9.0/MSHLbar_Setup_0.9.0.exe"), "0.2.0") is not None)
+check("another repository is refused", up.pick_update(release(
+    browser_download_url="https://github.com/MSHL-Program/other/releases/download/x/MSHLbar_Setup_0.9.0.exe"), "0.2.0") is None)
 check("no checksum is refused", up.pick_update(release(digest=""), "0.2.0") is None)
 check("GitHub error page is fine", up.pick_update({"message": "Not Found"}, "0.2.0") is None)
 up._open = lambda url: io.BytesIO(BODY)
@@ -159,7 +194,7 @@ check("never runs outside the installed app", up.disabled())
 print("[version]")
 root = Path(__file__).resolve().parent.parent
 version = (root / "VERSION").read_text().strip()
-check("same in the app", f'VERSION = "{version}"' in (root / "maeshilgame_gui.py").read_text(encoding="utf-8"))
+check("same in the app", f'VERSION = "{version}"' in (root / "mshlbar_gui.py").read_text(encoding="utf-8"))
 check("same in the installer", f'VERSION "{version}"' in (root / "installer.nsi").read_text(encoding="utf-8-sig"))
 
 print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")

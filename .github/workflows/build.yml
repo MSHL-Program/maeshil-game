@@ -1,4 +1,4 @@
-name: MaeshilGame
+name: MSHLbar
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
 
 env:
   PYTHONIOENCODING: utf-8
-  MAESHILGAME_NO_UPDATE: "1"  # the app under test must not update itself
+  MSHLBAR_NO_UPDATE: "1"  # the app under test must not update itself
 
 # check and build run side by side; a release needs both
 jobs:
@@ -43,9 +43,9 @@ jobs:
         run: |
           python tools/version_info.py build/version_info.txt
           python -m PyInstaller --noconfirm --clean --onedir --windowed `
-            --name MaeshilGame --icon icon.ico --version-file build/version_info.txt `
+            --name MSHLbar --icon icon.ico --version-file build/version_info.txt `
             --add-data "icon.ico;." --add-data "assets\mark.png;assets" `
-            maeshilgame_gui.py
+            mshlbar_gui.py
       - name: Build installer
         run: |
           choco install nsis -y --no-progress
@@ -53,42 +53,42 @@ jobs:
       - name: Install, run, uninstall
         shell: pwsh
         run: |
-          $setup = (Get-ChildItem dist\MaeshilGame_Setup_*.exe).FullName
-          $dir = "$env:LOCALAPPDATA\Programs\MaeshilGame"
+          $setup = (Get-ChildItem dist\MSHLbar_Setup_*.exe).FullName
+          $dir = "$env:LOCALAPPDATA\Programs\MSHLbar"
           Start-Process $setup -ArgumentList "/S" -Wait
-          foreach ($f in "MaeshilGame.exe","icon.ico","uninstall.exe","_internal") {
+          foreach ($f in "MSHLbar.exe","icon.ico","uninstall.exe","_internal") {
             if (-not (Test-Path "$dir\$f")) { throw "missing after install: $f" }
           }
-          # signing needs these on every file that gets signed
+          # Properties > Details of both files
           $v = (Get-Content VERSION -Raw).Trim()
-          foreach ($f in $setup, "$dir\MaeshilGame.exe") {
+          foreach ($f in $setup, "$dir\MSHLbar.exe") {
             $i = (Get-Item $f).VersionInfo
-            if ($i.ProductName.Trim() -ne "Maeshil Game" -or $i.ProductVersion.Trim() -ne $v -or $i.CompanyName.Trim() -ne "MSHL") {
+            if ($i.ProductName.Trim() -ne "MSHLbar" -or $i.ProductVersion.Trim() -ne $v -or $i.CompanyName.Trim() -ne "MSHL") {
               throw "wrong name, version or maker in ${f}: $($i.ProductName) / $($i.ProductVersion) / $($i.CompanyName)"
             }
           }
-          $p = Start-Process "$dir\MaeshilGame.exe" -PassThru
+          $p = Start-Process "$dir\MSHLbar.exe" -PassThru
           Start-Sleep 8
           if ($p.HasExited) { throw "exited early (code $($p.ExitCode))" }
-          $log = Get-Content "$env:USERPROFILE\.maeshilgame\log.txt" -Raw -Encoding utf8
+          $log = Get-Content "$env:USERPROFILE\.mshlbar\log.txt" -Raw -Encoding utf8
           Write-Host $log
           if ($log -notmatch "시작 \(v" -or $log -match "오류") { throw "app did not start cleanly" }
-          $again = Start-Process "$dir\MaeshilGame.exe" -PassThru
+          $again = Start-Process "$dir\MSHLbar.exe" -PassThru
           if (-not $again.WaitForExit(15000)) { throw "a second copy stayed open" }
           Start-Process $setup -ArgumentList "/S" -Wait   # installing over a running copy
           if (-not $p.HasExited) { throw "installer did not close the running app" }
 
           # autostart: Windows runs exactly this line after login
-          $run = { (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").MaeshilGame }
-          if ((& $run) -ne """$dir\MaeshilGame.exe"" --bar") { throw "autostart is wrong: $(& $run)" }
-          $on = { Get-CimInstance Win32_Process -Filter "Name='MaeshilGame.exe'" }
+          $run = { (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").MSHLbar }
+          if ((& $run) -ne """$dir\MSHLbar.exe"" --bar") { throw "autostart is wrong: $(& $run)" }
+          $on = { Get-CimInstance Win32_Process -Filter "Name='MSHLbar.exe'" }
           cmd /c "start """" $(& $run)"
           Start-Sleep 6
           if (@(& $on).Count -ne 1) { throw "autostart line did not start the app" }
 
           # auto update: settings stay as they are and only the bar comes back
           $desk = [Environment]::GetFolderPath("Desktop")
-          Remove-Item "$desk\Maeshil Game.lnk"
+          Remove-Item "$desk\MSHLbar.lnk"
           $before = (& $on).ProcessId
           # -Wait would also wait for the app the installer starts, so wait for the installer only
           (Start-Process $setup -ArgumentList "/S","/UPDATE","/BAR" -PassThru).WaitForExit()
@@ -96,9 +96,9 @@ jobs:
           $now = @(& $on)
           if ($now.Count -ne 1 -or $now[0].ProcessId -eq $before) { throw "app did not come back after the update" }
           if ($now[0].CommandLine -notmatch "--bar") { throw "came back with the window: $($now[0].CommandLine)" }
-          if (Test-Path "$desk\Maeshil Game.lnk") { throw "update made the desktop shortcut again" }
+          if (Test-Path "$desk\MSHLbar.lnk") { throw "update made the desktop shortcut again" }
           if (-not (& $run)) { throw "update dropped autostart" }
-          Remove-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" MaeshilGame
+          Remove-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" MSHLbar
           (Start-Process $setup -ArgumentList "/S","/UPDATE" -PassThru).WaitForExit()
           Start-Sleep 3
           if (& $run) { throw "update turned autostart on again" }
@@ -107,11 +107,59 @@ jobs:
 
           Set-Content "$dir\mine.txt" "x"                 # someone else's file must survive
           Start-Process "$dir\uninstall.exe" -ArgumentList "/S","_?=$dir" -Wait
-          if (Test-Path "$dir\MaeshilGame.exe") { throw "exe left after uninstall" }
+          if (Test-Path "$dir\MSHLbar.exe") { throw "exe left after uninstall" }
           if (Test-Path "$dir\_internal") { throw "_internal left after uninstall" }
           if (-not (Test-Path "$dir\mine.txt")) { throw "uninstall deleted a file that is not ours" }
           if (& $run) { throw "autostart left after uninstall" }
           Write-Host "install / run / update / uninstall OK"
+      # The app was called Maeshil Game up to 0.3.0. Its own updater starts our installer like this.
+      - name: Take over from Maeshil Game 0.3.0
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download MaeshilGame-0.3.0 --pattern "*.exe" --dir old
+          $setup = (Get-ChildItem dist\MSHLbar_Setup_*.exe).FullName
+          $was = "$env:LOCALAPPDATA\Programs\MaeshilGame"; $dir = "$env:LOCALAPPDATA\Programs\MSHLbar"
+          $oldData = "$env:USERPROFILE\.maeshilgame"; $data = "$env:USERPROFILE\.mshlbar"
+          $desk = [Environment]::GetFolderPath("Desktop"); $menu = [Environment]::GetFolderPath("Programs")
+          $reg = "HKCU:\Software\Microsoft\Windows\CurrentVersion"
+          $run = { param($n) (Get-ItemProperty "$reg\Run").$n }
+          foreach ($auto in $true, $false) {
+            Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
+            Start-Process "old\MaeshilGame_Setup_0.3.0.exe" -ArgumentList "/S" -Wait
+            if (-not $auto) {
+              Remove-ItemProperty "$reg\Run" MaeshilGame
+              Remove-Item "$desk\Maeshil Game.lnk"
+            }
+            New-Item -ItemType Directory -Force "$oldData\shortcuts" | Out-Null
+            Copy-Item "$menu\Maeshil Game\Maeshil Game.lnk" "$oldData\shortcuts\abc.lnk"
+            $list = @{ categories = @(@{ id = "c1"; name = "FPS"; color = "#1c5fc4" }); settings = @{ stay_hidden = $true }
+                       games = @(@{ id = "abc"; name = "롤"; path = "C:\d\롤.lnk"; launch = "$oldData\shortcuts\abc.lnk"; category = "c1" }) }
+            [IO.File]::WriteAllText("$oldData\library.json", ($list | ConvertTo-Json -Depth 5))
+            Start-Process "$was\MaeshilGame.exe" -ArgumentList "--bar"
+            Start-Sleep 5
+            if (-not (Get-Process MaeshilGame -ErrorAction SilentlyContinue)) { throw "0.3.0 did not start" }
+            (Start-Process $setup -ArgumentList "/S","/UPDATE","/BAR" -PassThru).WaitForExit()
+            Start-Sleep 8
+
+            foreach ($p in $was, $oldData, "$desk\Maeshil Game.lnk", "$menu\Maeshil Game", "$reg\Uninstall\MaeshilGame") {
+              if (Test-Path $p) { throw "left behind: $p" }
+            }
+            if (& $run MaeshilGame) { throw "the old name still starts with Windows" }
+            if ([bool](& $run MSHLbar) -ne $auto) { throw "autostart changed: $(& $run MSHLbar)" }
+            if ((Test-Path "$desk\MSHLbar.lnk") -ne $auto) { throw "the desktop icon changed" }
+            $now = @(Get-CimInstance Win32_Process -Filter "Name='MSHLbar.exe' OR Name='MaeshilGame.exe'")
+            if ($now.Count -ne 1 -or $now[0].ExecutablePath -ne "$dir\MSHLbar.exe" -or $now[0].CommandLine -notmatch "--bar") {
+              throw "wrong app is running: $($now.CommandLine)"
+            }
+            $log = Get-Content "$data\log.txt" -Raw -Encoding utf8
+            if ($log -notmatch "카테고리 1개, 게임 1개" -or $log -match "오류") { throw "the list did not come over: $log" }
+            if (-not (Test-Path "$data\shortcuts\abc.lnk")) { throw "the copied shortcut did not come over" }
+            Start-Process "$dir\uninstall.exe" -ArgumentList "/S","_?=$dir" -Wait
+            Remove-Item "$dir\uninstall.exe" -ErrorAction SilentlyContinue
+          }
+          Write-Host "Maeshil Game 0.3.0 -> MSHLbar OK"
       # A new number in VERSION on main makes a release. It stays a draft, which nobody can
       # see, until the checks have passed as well.
       - name: Draft release
@@ -122,12 +170,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = (Get-Content VERSION -Raw).Trim()
-          $tag = "MaeshilGame-$v"
+          $tag = "MSHLbar-$v"
           if (git ls-remote --tags origin "refs/tags/$tag") { Write-Host "$tag is already released"; exit 0 }
           # drafts of this version left by a run that did not pass
           gh api "repos/$env:GITHUB_REPOSITORY/releases" --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id" |
             ForEach-Object { gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/releases/$_" }
-          gh release create $tag "dist\MaeshilGame_Setup_$v.exe" --draft --target $env:GITHUB_SHA --title "Maeshil Game $v" --notes-file RELEASE_NOTES.md
+          # Maeshil Game 0.2.0 and 0.3.0 only look for a file with their own name
+          Copy-Item "dist\MSHLbar_Setup_$v.exe" "dist\MaeshilGame_Setup_$v.exe"
+          gh release create $tag "dist\MSHLbar_Setup_$v.exe" "dist\MaeshilGame_Setup_$v.exe#옛 Maeshil Game 자동 업데이트용 (직접 받지 마세요)" --draft --target $env:GITHUB_SHA --title "MSHLbar $v" --notes-file RELEASE_NOTES.md
           if ($LASTEXITCODE) { throw "release failed" }
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
