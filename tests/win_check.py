@@ -317,7 +317,62 @@ b = next(b for b in dock.boxes if b[4] == "game")
 joined, join = [], win._join_topmost
 
 
+def battery(bar, desk):
+    U, K, P = win.user32, ctypes.windll.kernel32, win.wintypes.POINT((place.left + place.right) // 2, place.bottom - 4)
+    pos = lambda after, flags=0x13: U.SetWindowPos(bar, after, 0, 0, 0, 0, flags)
+    over = lambda: U.GetAncestor(U.WindowFromPoint(P), 2) == bar
+    chain, at = [], desk
+    while at and len(chain) < 400:
+        chain.append(at)
+        at = U.GetWindow(at, 3)
+    vis = [f"{win._class(c)}:{U.GetWindowLongPtrW(c, -20):x}" for c in chain if U.IsWindowVisible(ctypes.c_void_p(c))]
+    print("      above the desktop:", len(chain), vis[:12], "bar in it:", bar in chain)
+    fg = U.GetForegroundWindow()
+    them, me = U.GetWindowThreadProcessId(ctypes.c_void_p(fg), None), K.GetCurrentThreadId()
+
+    def attached():
+        ok = U.AttachThreadInput(me, them, 1)
+        pos(-1)
+        U.AttachThreadInput(me, them, 0)
+        return ok
+
+    def hidden():
+        U.ShowWindow(ctypes.c_void_p(bar), 0)
+        pos(-1)
+        U.ShowWindow(ctypes.c_void_p(bar), 8)
+
+    def owned(owner):
+        U.SetWindowLongPtrW(bar, -8, owner)
+        pos(1)
+
+    ways = {
+        "plain": lambda: pos(-1),
+        "not topmost first": lambda: (pos(-2), pos(-1)),
+        "with activate": lambda: pos(-1, 0x3),
+        "with owner z": lambda: pos(-1, 0x13 | 0x200),
+        "async": lambda: (pos(-1, 0x13 | 0x4000), time.sleep(0.2)),
+        "above the desktop": lambda: pos(U.GetWindow(desk, 3) or 0),
+        "attach": attached,
+        "hidden": hidden,
+        "owned by the desktop": lambda: owned(desk),
+        "not owned again": lambda: owned(0),
+        "empty input": lambda: (U.mouse_event(1, 0, 0, 0, 0), time.sleep(0.05), pos(-1)),
+        "plain at the end": lambda: pos(-1),
+    }
+    for name, way in ways.items():
+        pos(-2)
+        pos(1)
+        before = over()
+        result = way()
+        time.sleep(0.05)
+        print(f"      {name}: before={before} after={over()} ex={U.GetWindowLongPtrW(bar, -20):x} returned={result}")
+    pos(-2)
+    pos(1)
+
+
 def noted(bar, desk):
+    if len(joined) in (0, 12):
+        battery(bar, desk)
     again = win.user32.SetWindowPos(bar, -1, 0, 0, 0, 0, win._STAY)
     print(f"    refused: SetWindowPos says {again}, desktop ex={win.user32.GetWindowLongPtrW(desk, -20):x}, {front()}")
     joined.append(join(bar, desk))
