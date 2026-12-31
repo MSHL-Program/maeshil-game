@@ -200,17 +200,24 @@ def pump(seconds):
 
 
 def desktop():
-    subprocess.Popen(["powershell", "-NoProfile", "-Command",
-                      "(New-Object -ComObject Shell.Application).ToggleDesktop()"], stdin=subprocess.DEVNULL)
-    pump(5)
+    """Win + D, with the real keys."""
+    for key, up in ((0x5B, 0), (0x44, 0), (0x44, 2), (0x5B, 2)):
+        u.keybd_event(key, 0, up, 0)
+    pump(3)
 
 
-def seen():
+def seen(y=-6):
     """The bar is what is on the screen at its place (not something over it)."""
     r = win.wintypes.RECT()
     u.GetWindowRect(hwnd, ctypes.byref(r))
-    return all(win.user32.GetAncestor(win.user32.WindowFromPoint(win.wintypes.POINT(x, r.bottom - 6)), 2) == hwnd
-               for x in (r.left + 40, (r.left + r.right) // 2, r.right - 40))
+    y += r.top if y > 0 else r.bottom
+    return all(win.user32.GetAncestor(win.user32.WindowFromPoint(win.wintypes.POINT(x, y)), 2) == hwnd
+               for x in (r.left + 60, (r.left + r.right) // 2, r.right - 60))
+
+
+def front():
+    h = win.user32.GetForegroundWindow()
+    return f"front={win._class(h) if h else None} raised={dock.raised}"
 
 
 u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(win.wintypes.RECT)]
@@ -221,14 +228,13 @@ u.GetWindowRect(hwnd, ctypes.byref(place))
 check("only the bar, right above the taskbar", not root.winfo_viewable() and dock.win.winfo_viewable()
       and (place.left, place.right, place.bottom) == (x, x + w, y + h), (place.left, place.top, place.right, place.bottom))
 ImageGrab.grab().save(OUT / "bar_behind.png")
-check("behind the other windows", not seen())
+check("behind the other windows", not seen(40) and seen(), front())       # the console covers its upper part
 desktop()
 ImageGrab.grab().save(OUT / "bar_desktop.png")
-check("on the desktop after Win+D", seen())
+check("on the desktop after Win+D", seen(40) and seen(), front())
 done.unlink()
 app.started.clear()
 b = next(b for b in dock.boxes if b[4] == "game")
-front = win.user32.GetForegroundWindow()
 u.SetCursorPos(place.left + b[0] + 30, place.top + b[1] + 30)
 pump(0.5)
 ImageGrab.grab().save(OUT / "bar_hover.png")
@@ -239,8 +245,14 @@ check("a real click does not take the focus", win.user32.GetForegroundWindow() !
 pump(3)
 check("and starts the game", done.exists())
 desktop()
-pump(1)
-check("goes behind again", not dock.raised, dock.raised)
+check("behind again after the second Win+D", not seen(40), front())
+desktop()
+check("and over the desktop once more", seen(40), front())
+note = subprocess.Popen(["mspaint"])
+pump(5)
+ImageGrab.grab().save(OUT / "bar_paint.png")
+check("a window opened from the desktop is over the bar", not dock.raised, front())
+note.kill()
 check("not busy on a normal desktop", not win.busy())
 check("autostart on", win.set_autostart(True, "test --bar") and win.autostart())
 check("autostart off", win.set_autostart(False) and not win.autostart())
