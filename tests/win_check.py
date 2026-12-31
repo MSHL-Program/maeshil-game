@@ -123,7 +123,7 @@ def stuck():
     os._exit(1)
 
 
-watchdog = threading.Timer(150, stuck)
+watchdog = threading.Timer(200, stuck)
 watchdog.daemon = True
 watchdog.start()
 
@@ -200,11 +200,17 @@ def pump(seconds):
         time.sleep(0.02)
 
 
-def desktop():
+def desktop(seconds=3):
     """Win + D, with the real keys."""
     for key, up in ((0x5B, 0), (0x44, 0), (0x44, 2), (0x5B, 2)):
         u.keybd_event(key, 0, up, 0)
-    pump(3)
+    start, trace = time.time(), []
+    while time.time() < start + seconds:
+        pump(0.05)
+        now = state()
+        if not trace or trace[-1].split(" ", 1)[1] != now:
+            trace.append(f"{time.time() - start:.2f} {now}")
+    return trace
 
 
 def seen(y=-6):
@@ -214,6 +220,24 @@ def seen(y=-6):
     y += r.top if y > 0 else r.bottom
     return all(win.user32.GetAncestor(win.user32.WindowFromPoint(win.wintypes.POINT(x, y)), 2) == hwnd
                for x in (r.left + 60, (r.left + r.right) // 2, r.right - 60))
+
+
+def shown():
+    """The pixels of the bar are really on the screen, at its left and right edge."""
+    img = ImageGrab.grab().convert("RGB")
+    want = gui.rgb(gui.BG)
+    return all(max(abs(p - q) for p, q in zip(img.getpixel(at), want)) < 12 for at in
+               ((place.left + 4, place.bottom - 4), (place.right - 5, place.bottom - 4), (place.right - 5, place.top + 20)))
+
+
+def state():
+    over = win.user32.GetAncestor(win.user32.WindowFromPoint(
+        win.wintypes.POINT((place.left + place.right) // 2, place.bottom - 4)), 2)
+    cloaked = ctypes.c_int(-1)
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(ctypes.c_void_p(hwnd), 14, ctypes.byref(cloaked), 4)
+    return (f"{front()} over={'bar' if over == hwnd else win._class(over)} shown={shown()} "
+            f"visible={u.IsWindowVisible(ctypes.c_void_p(hwnd))} iconic={u.IsIconic(ctypes.c_void_p(hwnd))} "
+            f"cloaked={cloaked.value} ex={win.user32.GetWindowLongPtrW(hwnd, -20):x}")
 
 
 def cleared():
@@ -242,12 +266,12 @@ ImageGrab.grab().save(OUT / "bar_behind.png")
 check("behind the other windows", not seen(40) and seen(), front())       # the console covers its upper part
 desktop()
 ImageGrab.grab().save(OUT / "bar_desktop.png")
-check("on the desktop after Win+D", cleared() and seen(40) and seen(), front())
+check("on the desktop after Win+D", cleared() and shown() and seen(40) and seen(), state())
 desktop()
 ImageGrab.grab().save(OUT / "bar_back.png")
 check("behind again after the second Win+D", not cleared() and not seen(40) and not dock.raised, front())
 desktop()
-check("and over the desktop once more", cleared() and seen(40) and seen(), front())
+check("and over the desktop once more", cleared() and shown() and seen(40) and seen(), state())
 
 
 def flips(seconds=3):
@@ -268,29 +292,36 @@ check("no flicker under the start menu", n <= 1, f"{n} flips, {front()}")
 u.keybd_event(0x1B, 0, 0, 0)
 u.keybd_event(0x1B, 0, 2, 0)
 n = flips()
-check("no flicker after it", n <= 1 and seen(40), f"{n} flips, {front()}")
+check("no flicker after it", n <= 1 and seen(40) and shown(), f"{n} flips, {front()}")
 root.after(2500, lambda: [w.done(None) for w in root.winfo_children() if isinstance(w, gui.Dialog)])
 root.after(200, lambda: app.message("검사", "바에서 연 창"))
 n = flips()
 check("no flicker with a dialog of the bar", n <= 2, f"{n} flips, {front()}")
 if not cleared():
     desktop()
-done.unlink()
-app.started.clear()
 b = next(b for b in dock.boxes if b[4] == "game")
-u.SetCursorPos(place.left + b[0] + 30, place.top + b[1] + 30)
-pump(0.5)
-ImageGrab.grab().save(OUT / "bar_hover.png")
-u.mouse_event(2, 0, 0, 0, 0)
-u.mouse_event(4, 0, 0, 0, 0)
-pump(0.5)
-check("a real click does not take the focus", win.user32.GetForegroundWindow() != hwnd)
-pump(3)
-check("and starts the game", done.exists())
-for i in range(2):                                 # the game's window came and went: Win + D starts over
-    desktop()
+for i in range(5):                                 # a game's window comes and goes, then Win + D
+    done.unlink(missing_ok=True)
+    app.started.clear()
+    u.SetCursorPos(place.left + b[0] + 30, place.top + b[1] + 30)
+    pump(0.5)
+    if not i:
+        ImageGrab.grab().save(OUT / "bar_hover.png")
+    u.mouse_event(2, 0, 0, 0, 0)
+    u.mouse_event(4, 0, 0, 0, 0)
+    pump(0.5)
+    check("a real click does not take the focus", win.user32.GetForegroundWindow() != hwnd)
+    pump(2)
+    check("and starts the game", done.exists())
+    print("   ", state())
+    trace = desktop(3)
     ImageGrab.grab().save(OUT / f"bar_after{i + 1}.png")
-    check(f"Win+D after a game, {i + 1}", dock.raised == cleared(), front())
+    ok = shown() if cleared() else not dock.raised
+    check(f"Win+D after a game, {i + 1}", ok, state())
+    if not ok:
+        print("\n".join("      " + t for t in trace))
+    if not cleared():
+        desktop()
 note = subprocess.Popen(["mspaint"])
 pump(5)
 ImageGrab.grab().save(OUT / "bar_paint.png")
