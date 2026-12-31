@@ -452,7 +452,12 @@ t.join()
 check("the picture window opens in front", log.get("image"), log)
 
 paint = subprocess.Popen(["mspaint"])
-pump(5)
+for _ in range(40):                              # its first start on a fresh machine can take long
+    pump(1)
+    if u.FindWindowW("MSPaintApp", None):
+        break
+print("  paint", "is open" if u.FindWindowW("MSPaintApp", None) else f"did not open (exit code {paint.poll()})")
+pump(3)
 ImageGrab.grab().save(OUT / "bar_paint.png")
 at = win.wintypes.POINT((place.left + place.right) // 2, place.top + 40)
 check("a window opened from the desktop is over the bar",
