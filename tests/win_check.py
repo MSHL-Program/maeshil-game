@@ -300,7 +300,12 @@ check("no flicker with a dialog of the bar", n <= 2, f"{n} flips, {front()}")
 if not cleared():
     desktop()
 b = next(b for b in dock.boxes if b[4] == "game")
-for i in range(5):                                 # a game's window comes and goes, then Win + D
+for i in range(8):                                 # a game's window comes and goes, then Win + D
+    # the build machine shows a note about its paging file at some point; it is not part of this
+    note = u.FindWindowW("#32770", "System Properties")
+    if note:
+        u.PostMessageW(ctypes.c_void_p(note), 0x10, 0, 0)
+        pump(0.5)
     done.unlink(missing_ok=True)
     app.started.clear()
     u.SetCursorPos(place.left + b[0] + 30, place.top + b[1] + 30)
@@ -318,15 +323,14 @@ for i in range(5):                                 # a game's window comes and g
     ImageGrab.grab().save(OUT / f"bar_after{i + 1}.png")
     ok = shown() if cleared() else not dock.raised
     check(f"Win+D after a game, {i + 1}", ok, state())
-    if not ok:
-        print("\n".join("      " + t for t in trace))
+    print("\n".join("      " + t for t in trace))
     if not cleared():
         desktop()
-note = subprocess.Popen(["mspaint"])
+paint = subprocess.Popen(["mspaint"])
 pump(5)
 ImageGrab.grab().save(OUT / "bar_paint.png")
 check("a window opened from the desktop is over the bar", not dock.raised, front())
-note.kill()
+paint.kill()
 check("not busy on a normal desktop", not win.busy())
 check("autostart on", win.set_autostart(True, "test --bar") and win.autostart())
 check("autostart off", win.set_autostart(False) and not win.autostart())
