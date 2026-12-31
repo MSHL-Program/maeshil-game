@@ -307,6 +307,7 @@ if IS_WIN:
     user32.GetForegroundWindow.restype = wintypes.HWND
     user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
     user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindow.argtypes, user32.GetWindow.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
     user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     user32.SetWindowPos.argtypes = [wintypes.HWND, ctypes.c_ssize_t] + [ctypes.c_int] * 4 + [wintypes.UINT]
     user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -335,6 +336,24 @@ def _class(hwnd) -> str:
     return buf.value
 
 
+def _is_topmost(hwnd) -> bool:
+    return bool(user32.GetWindowLongPtrW(hwnd, -20) & 0x8)
+
+
+def _join_topmost(hwnd, desktop) -> bool:
+    """Put the window right behind the lowest topmost window over the desktop (often the taskbar)."""
+    above = user32.GetWindow(desktop, 3)                   # GW_HWNDPREV
+    for _ in range(500):
+        if not above:
+            break
+        if above != hwnd and _is_topmost(above):
+            user32.SetWindowPos(hwnd, above, 0, 0, 0, 0, _STAY)
+            if _is_topmost(hwnd):
+                return True
+        above = user32.GetWindow(above, 3)
+    return False
+
+
 def keep_on_desktop(hwnd: int, raised: bool) -> bool:
     """Called a few times a second. The bar lies on the desktop, behind every other window, and
     clicking it does not bring it forward. 'Show desktop' (Win+D) puts the desktop itself over it;
@@ -351,7 +370,9 @@ def keep_on_desktop(hwnd: int, raised: bool) -> bool:
     over = user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT((r.left + r.right) // 2, r.bottom - 4)), 2)
     if over != hwnd and _class(over) in _DESKTOP:
         user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, _STAY)   # HWND_TOPMOST
-        return True
+        # Windows silently ignores that from a program the user is not working with,
+        # like one that was started at login or that has just started a game
+        return _is_topmost(hwnd) or _join_topmost(hwnd, over)
     if raised and _class(user32.GetForegroundWindow()) not in _DESKTOP:
         user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, _STAY)   # HWND_NOTOPMOST
         user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, _STAY)

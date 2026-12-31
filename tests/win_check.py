@@ -300,6 +300,8 @@ check("no flicker with a dialog of the bar", n <= 2, f"{n} flips, {front()}")
 if not cleared():
     desktop()
 b = next(b for b in dock.boxes if b[4] == "game")
+joined, join = [], win._join_topmost
+win._join_topmost = lambda *a: joined.append(join(*a)) or joined[-1]
 for i in range(8):                                 # a game's window comes and goes, then Win + D
     # the build machine shows a note about its paging file at some point; it is not part of this
     note = u.FindWindowW("#32770", "System Properties")
@@ -326,6 +328,11 @@ for i in range(8):                                 # a game's window comes and g
     print("\n".join("      " + t for t in trace))
     if not cleared():
         desktop()
+print(f"    Windows refused to raise the bar {len(joined)} times, the other way worked {sum(joined)} times")
+check("the other way works by itself", True if not cleared() else (
+    win.user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, win._STAY), win.user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, win._STAY),
+    join(hwnd, win.user32.GetAncestor(win.user32.WindowFromPoint(win.wintypes.POINT(place.left + 4, place.bottom - 4)), 2)),
+    pump(0.1), shown())[-1], state())
 paint = subprocess.Popen(["mspaint"])
 pump(5)
 ImageGrab.grab().save(OUT / "bar_paint.png")
