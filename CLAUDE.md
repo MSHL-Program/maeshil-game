@@ -1,0 +1,31 @@
+# Maeshil Game
+
+게임을 한 화면에 모아 두는 Windows 앱. 브랜드는 **MSHL**, 형제 앱은 매실락(`MSHL-Program/maeshillock`)과 매가드(`MSHL-Program/megad`). 코드는 서로 공유하지 않는다.
+
+## 소유자가 정한 방향 (바꾸기 전에 물어볼 것)
+- 처음엔 **빈 화면**. 사용자가 카테고리와 게임을 직접 추가하면 그 게임이 화면에 올라간다.
+- **설치된 게임을 자동으로 찾아 채우지 않는다.**
+- PC방 런처처럼 색깔 타일로 카테고리를 보여 준다.
+
+## 파일
+- `maeshilgame_core.py`: 목록, 검색(초성), 저장. OS와 무관하고 테스트 대상.
+- `maeshilgame_win.py`: 바탕화면 목록, 파일 창, 아이콘, 실행 (ctypes). 다른 OS에선 빈 값.
+- `maeshilgame_gui.py`: tkinter 화면. 한 번만 실행(포트 47394, 47392·47393은 매실락이 쓴다).
+- `tools/make_icon.py`: 아이콘 생성. `installer.nsi`(UTF-8 BOM 필수), `build.bat`, `.github/workflows/build.yml`.
+- 사용자 데이터: `%USERPROFILE%\.maeshilgame\` (library.json, shortcuts, images, log.txt).
+
+## 알아 둘 것
+- [게임 추가]는 앱 안의 `DesktopPicker`로 바탕화면 바로가기를 보여 준다. Windows 파일 창에는 공용 바탕화면(`C:\Users\Public\Desktop`, 여러 게임 런처가 쓰는 곳)이 안 보인다. 바탕화면에 없을 때만 파일 창을 쓴다.
+- 파일 창은 Tk 것을 쓰지 않는다. Tk는 `.lnk`를 풀어서 실행 인자가 사라진다.
+- 바로가기는 `.maeshilgame\shortcuts`에 복사해서 실행한다. 바탕화면을 정리해도 켜진다.
+- 목록에서 빼기는 우리 복사본만 지운다. 게임 파일은 절대 지우지 않는다.
+
+## 개발 / 배포
+- 테스트: `python tests/test_core.py` (pillow 필요). `tests/win_check.py`는 진짜 Windows에서 파일 창·아이콘·실행·화면을 확인한다 (CI에서 실행, 실패하면 스크린샷을 로그에 남긴다).
+- **릴리스:** `VERSION`, `maeshilgame_gui.py`의 `VERSION`, `installer.nsi`의 `VERSION`을 같은 숫자로 올리고 `RELEASE_NOTES.md`를 고쳐서 `main`에 푸시한다. CI가 통과하면 `MaeshilGame-x.y.z` 릴리스를 만든다.
+- Artifacts는 쓰지 않는다. 조직 저장 용량이 꽉 차 있다. 설치 파일은 Releases에만 올린다.
+- 화면 문구는 한국어 해요체, 짧고 친근하게. 색은 매실 초록(`ACCENT #86c46b`).
+
+## 남은 일
+- [ ] 진짜 게임(롤, Steam 등) 바로가기로 소유자 PC에서 확인.
+- 자동 업데이트는 없다. 저장소가 비공개면 앱이 릴리스를 읽을 수 없어서, 넣으려면 공개로 바꿔야 한다.

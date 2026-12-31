@@ -1,0 +1,195 @@
+"""Runs on a real Windows in CI: the file window, icons, starting shortcuts, and the screen itself.
+python tests/win_check.py <folder for screenshots>"""
+
+import base64
+import ctypes
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+TMP = Path(tempfile.mkdtemp(prefix="매실 검사 "))
+PLAIN = Path(tempfile.mkdtemp(prefix="maeshilgame_"))
+os.environ["USERPROFILE"] = str(TMP)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import tkinter as tk  # noqa: E402
+
+from PIL import Image, ImageGrab  # noqa: E402
+
+import maeshilgame_core as core  # noqa: E402
+import maeshilgame_gui as gui  # noqa: E402
+import maeshilgame_win as win  # noqa: E402
+
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "shots").resolve()   # the file window moves the current folder
+OUT.mkdir(exist_ok=True)
+SYS = Path(os.environ["SystemRoot"])
+RESULTS = []
+
+
+def check(name, ok, detail=""):
+    RESULTS.append(bool(ok))
+    print(("  PASS  " if ok else "  FAIL  ") + name + (f"  ({detail})" if detail != "" else ""), flush=True)
+
+
+def wait_for(fn, seconds=15):
+    end = time.time() + seconds
+    while time.time() < end:
+        v = fn()
+        if v:
+            return v
+        time.sleep(0.2)
+    return fn()
+
+
+def shortcut(path, target, args="", cwd=""):
+    # WScript.Shell cannot save to a Korean path on an English Windows: make it elsewhere, then move
+    plain = PLAIN / "new.lnk"
+    ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{plain}');$s.TargetPath='{target}';"
+          f"$s.Arguments='{args}';$s.WorkingDirectory='{cwd}';$s.Save()")
+    subprocess.run(["powershell", "-NoProfile", "-EncodedCommand",
+                    base64.b64encode(ps.encode("utf-16-le")).decode()], check=True)
+    shutil.move(plain, path)
+    return str(path)
+
+
+desk = TMP / "Desktop"
+desk.mkdir()
+done = PLAIN / "started.txt"
+game = shortcut(desk / "game one.lnk", SYS / "System32" / "cmd.exe", "/c echo ok> started.txt", PLAIN)
+ko = desk / "메이플스토리 - 바로 가기.lnk"
+shortcut(ko, SYS / "explorer.exe")
+url = desk / "Steam Game.url"
+url.write_bytes(f"[InternetShortcut]\r\nURL=steam://rungameid/1\r\nIconFile={gui.resource('icon.ico')}\r\nIconIndex=0\r\n".encode("mbcs"))
+
+print("[icons and names]")
+for label, p, least in [("exe", SYS / "explorer.exe", 64), ("shortcut", ko, 32), ("url", url, 128)]:
+    im = win.game_icon(str(p))
+    colors = len(set(im.resize((32, 32)).getdata())) if im else 0
+    check(f"icon of {label}", im is not None and im.width >= least and colors > 8, f"{im and im.size}, {colors} colors")
+    if im:
+        im.save(OUT / f"icon_{label}.png")
+name = win.product_name(str(SYS / "explorer.exe"))
+check("product name from an exe", "Windows" in name, name)
+
+print("[file window]")
+u = ctypes.WinDLL("user32")
+u.FindWindowW.restype = u.GetDlgItem.restype = ctypes.c_void_p
+u.GetDlgItem.argtypes = [ctypes.c_void_p, ctypes.c_int]
+u.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_wchar_p]
+u.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+
+
+def answer(text, shot="", folder=""):
+    hwnd = wait_for(lambda: u.FindWindowW("#32770", "추가할 게임을 골라 주세요 (여러 개도 돼요)"))
+    box = wait_for(lambda: u.GetDlgItem(hwnd, 1148))
+    time.sleep(2)
+    if shot:
+        ImageGrab.grab().save(OUT / shot)
+    if folder:                                                # go there first, like typing a path
+        u.SendMessageW(box, 0x000C, 0, folder)
+        time.sleep(0.5)
+        u.PostMessageW(hwnd, 0x0111, 1, 0)
+        time.sleep(1.5)
+    if text:
+        u.SendMessageW(box, 0x000C, 0, text)                  # WM_SETTEXT into the file name box
+        time.sleep(0.5)
+    u.PostMessageW(hwnd, 0x0111, 1 if text else 2, 0)         # OK / Cancel
+
+
+def print_shots():
+    """Into the log, so a failed check can be looked at."""
+    if "--print-shots" in sys.argv:
+        for f in sorted(OUT.glob("*.png")):
+            im = Image.open(f).convert("RGB")
+            if im.width > 300:
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=72)
+                print(f"SHOT {f.name} {base64.b64encode(buf.getvalue()).decode()}")
+    sys.stdout.flush()
+
+
+def stuck():
+    """Something is waiting for a click: show what is on the screen and give up."""
+    ImageGrab.grab().save(OUT / "stuck.png")
+    print("  FAIL  stuck, see stuck.png", flush=True)
+    print_shots()
+    os._exit(1)
+
+
+watchdog = threading.Timer(120, stuck)
+watchdog.daemon = True
+watchdog.start()
+
+
+def pick(*args):
+    threading.Thread(target=answer, args=args, daemon=True).start()
+    return win.pick_games()
+
+
+got = pick(game, "file_window.png")
+check("a shortcut stays a shortcut", got == [game], got)
+got = pick(f'"{Path(game).name}" "{ko.name}"', "", str(desk))           # names only, as when clicking in the list
+check("several files at once", sorted(got) == sorted([game, str(ko)]), got)
+check("cancel gives nothing", pick("") == [])
+
+print("[desktop]")
+PUBLIC = Path(os.environ["PUBLIC"]) / "Desktop"
+shared = [p.name for p in PUBLIC.iterdir() if p.suffix == ".lnk"]
+listed = win.desktop_games()
+names = [Path(p).name for p in listed]
+check("both halves of the desktop", {"game one.lnk", ko.name, url.name} <= set(names) and shared and set(shared) <= set(names), names)
+
+print("[screen]")
+win.dpi_aware()
+root = tk.Tk()
+errors = []
+app = gui.App(root)
+root.report_callback_exception = lambda *e: errors.append(e)
+root.attributes("-topmost", True)
+
+
+def screenshot(name):
+    end = time.time() + 1.5
+    while time.time() < end:
+        root.update()
+        time.sleep(0.02)
+    ImageGrab.grab().save(OUT / name)
+
+
+screenshot("app_empty.png")
+picker = gui.DesktopPicker(app, listed * 4)
+picker.chosen = listed[:2]
+picker._draw()
+picker.deiconify()
+picker.attributes("-topmost", True)
+picker.geometry("+180+120")
+screenshot("app_picker.png")
+picker.destroy()
+cat = app.lib.add_category("FPS")
+app.lib.add_category("친구랑 하는 게임")
+app.current = cat["id"]
+app.import_files([game, str(ko), str(url), str(SYS / "explorer.exe"), str(SYS / "System32" / "cmd.exe")])
+screenshot("app_games.png")
+check("5 games on the shelf", len(app.shown) == 5, [g["name"] for g in app.shown])
+check("all have a picture", all(app._image(g) is not None for g in app.shown))
+os.unlink(game)
+app.play(app.shown[0]["id"])
+check("starts with its arguments after the desktop is cleaned", wait_for(done.exists))
+root.update()
+root.destroy()
+log = core.LOG_FILE.read_text(encoding="utf-8")
+print(log)
+check("no errors", not errors and "실패" not in log and "오류" not in log, errors)
+
+watchdog.cancel()
+if not all(RESULTS):
+    print_shots()
+
+print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")
+sys.exit(0 if all(RESULTS) else 1)
