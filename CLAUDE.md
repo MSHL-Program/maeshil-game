@@ -7,12 +7,13 @@
 - **설치된 게임을 자동으로 찾아 채우지 않는다.**
 - PC방 런처처럼 색깔 타일로 카테고리를 보여 준다.
 - **컴퓨터를 켜자마자 PC방처럼 바탕화면 아래쪽에 바로 보인다.** 자동 업데이트를 한다.
+- **큰 창은 없다. 바탕화면의 바만 있다.** 바를 숨기고 다시 꺼낼 수 있어야 한다 (바 아래에 있는 폴더를 써야 하니까).
 
 ## 파일
 - `maeshilgame_core.py`: 목록, 검색(초성), 저장. OS와 무관하고 테스트 대상.
 - `maeshilgame_win.py`: 바탕화면 목록, 파일 창, 아이콘, 실행 (ctypes). 다른 OS에선 빈 값.
-- `maeshilgame_update.py`: 자동 업데이트. `releases/latest`에서 설치 파일을 받아 크기·SHA-256을 확인하고 `/S /UPDATE [/BAR|/SHOW]`로 실행. **저장소가 공개일 때만 동작한다** (앱에 토큰을 넣지 말 것). CI는 `MAESHILGAME_NO_UPDATE=1`.
-- `maeshilgame_gui.py`: tkinter 화면. `App`은 큰 창, `Dock`은 바탕화면 바. `--bar`면 바만 뜬다 (로그인할 때). 한 번만 실행(포트 47394, 47392·47393은 매실락이 쓴다).
+- `maeshilgame_update.py`: 자동 업데이트. `releases/latest`에서 설치 파일을 받아 크기·SHA-256을 확인하고 `/S /UPDATE /BAR`로 실행 (`/SHOW`는 0.2.0이 쓰던 것, 설치 프로그램은 계속 받아 준다). **저장소가 공개일 때만 동작한다** (앱에 토큰을 넣지 말 것). CI는 `MAESHILGAME_NO_UPDATE=1`.
+- `maeshilgame_gui.py`: tkinter 화면. `Dock`이 바탕화면 바, `App`은 목록·메뉴·대화상자·업데이트 (Tk root는 늘 숨어 있다). 사용자가 직접 켜면 바탕화면을 보여 주고(`App.show`), `--bar`(로그인·업데이트 뒤)면 다른 창을 건드리지 않는다. 한 번만 실행(포트 47394, 47392·47393은 매실락이 쓴다).
 - `tools/make_icon.py`: 아이콘 생성. `installer.nsi`(UTF-8 BOM 필수), `build.bat`, `.github/workflows/build.yml`.
 - 사용자 데이터: `%USERPROFILE%\.maeshilgame\` (library.json, shortcuts, images, log.txt).
 
@@ -21,7 +22,8 @@
 - 파일 창은 Tk 것을 쓰지 않는다. Tk는 `.lnk`를 풀어서 실행 인자가 사라진다.
 - 바로가기는 `.maeshilgame\shortcuts`에 복사해서 실행한다. 바탕화면을 정리해도 켜진다.
 - 바는 다른 창 뒤에 있고 포커스를 가져가지 않는다 (`WS_EX_NOACTIVATE`, `HWND_BOTTOM`). Win+D를 누르면 바탕화면이 바를 덮어서 `win.keep_on_desktop`이 0.3초마다 확인하고 바탕화면 바로 위 칸으로 옮긴다. **`HWND_TOPMOST`는 쓰지 말 것** (Windows가 가끔 무시하고, 작업 표시줄을 쓰는 동안 깜빡인다). 바꾸면 `tests/win_check.py`의 [bar] 검사를 꼭 볼 것.
-- 자동 업데이트는 바만 떠 있고 전체 화면 게임이 없을 때만 설치한다. 같은 버전은 두 번까지만 시도한다.
+- 숨긴 상태는 저장하지 않는다. 컴퓨터를 켜면 늘 보인다. 자동 업데이트로 다시 켜질 때만 숨긴 채로 돌아온다(`stay_hidden`).
+- 자동 업데이트는 열린 대화상자와 전체 화면 게임이 없을 때만 설치한다. 같은 버전은 두 번까지만 시도한다.
 - 자동 실행 여부는 레지스트리 Run 키가 기준이다 (설치 프로그램이 등록, 설정에서 끄고 켬).
 - 목록에서 빼기는 우리 복사본만 지운다. 게임 파일은 절대 지우지 않는다.
 
