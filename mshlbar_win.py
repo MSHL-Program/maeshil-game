@@ -366,8 +366,11 @@ def keep_on_desktop(hwnd: int, raised: bool) -> bool:
         user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, _STAY)    # HWND_BOTTOM
     r = wintypes.RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(r))
-    over = user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT((r.left + r.right) // 2, r.bottom - 4)), 2)
-    if over != hwnd and _class(over) in _DESKTOP:
+    # three places: the start menu or another window may lie over one of them
+    over = [user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, r.bottom - 4)), 2)
+            for x in (r.left + 8, (r.left + r.right) // 2, r.right - 8)]
+    over = next((h for h in over if h != hwnd and _class(h) in _DESKTOP), None)
+    if over:
         # without going to the bottom first Windows sometimes says yes and does nothing
         user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, _STAY)
         user32.SetWindowPos(hwnd, user32.GetWindow(over, 3) or 0, 0, 0, 0, 0, _STAY)   # behind what is over it

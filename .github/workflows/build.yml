@@ -28,6 +28,27 @@ jobs:
         timeout-minutes: 6
         run: python tests/win_check.py shots --print-shots
 
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [old, old2, new]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pillow
+      - if: matrix.code != 'new'
+        run: git checkout f996b09 -- mshlbar_win.py
+      - run: python tests/win_check.py shots
+        timeout-minutes: 6
+
   build:
     runs-on: windows-latest
     timeout-minutes: 20

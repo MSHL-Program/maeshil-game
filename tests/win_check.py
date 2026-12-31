@@ -284,27 +284,40 @@ desktop()
 check("and over the desktop once more", cleared() and shown() and seen(40) and seen(), state())
 
 
+seen_at = []
+
+
 def flips(seconds=3):
-    """How often the left end of the bar comes and goes: more than once is flicker."""
+    """How often the desktop covers and uncovers the left end of the bar: more than once is
+    flicker. A window or menu that lies over both does not count."""
     at = win.wintypes.POINT(place.left + 60, place.bottom - 6)
-    states, end = [], time.time() + seconds
-    while time.time() < end:
+    states, start = [], time.time()
+    seen_at.clear()
+    while time.time() < start + seconds:
         pump(0.03)
-        now = win.user32.GetAncestor(win.user32.WindowFromPoint(at), 2) == hwnd
-        if not states or states[-1] != now:
+        h = win.user32.GetAncestor(win.user32.WindowFromPoint(at), 2)
+        now = "bar" if h == hwnd else win._class(h)
+        if not seen_at or seen_at[-1][1] != now:
+            seen_at.append((round(time.time() - start, 2), now, dock.raised))
+        if (now == "bar" or now in win._DESKTOP) and (not states or states[-1] != now):
             states.append(now)
     return len(states) - 1
 
 
-u.keybd_event(0x5B, 0, 0, 0)                       # the start menu over the cleared desktop
-u.keybd_event(0x5B, 0, 2, 0)
-n = flips()
-ImageGrab.grab().save(OUT / "bar_start.png")
-check("no flicker under the start menu", n <= 1, f"{n} flips, {front()}")
-u.keybd_event(0x1B, 0, 0, 0)
-u.keybd_event(0x1B, 0, 2, 0)
-n = flips()
-check("no flicker after it", n <= 1 and seen(40) and shown(), f"{n} flips, {front()}")
+for i in range(4):                                 # the start menu over the cleared desktop
+    if i:                                          # Win+D twice: the desktop is lifted anew
+        desktop(1.5)
+        if not cleared():
+            desktop(1.5)
+    u.keybd_event(0x5B, 0, 0, 0)
+    u.keybd_event(0x5B, 0, 2, 0)
+    n = flips(2.5)
+    ImageGrab.grab().save(OUT / "bar_start.png")
+    check(f"no flicker under the start menu {i + 1}", n <= 1, f"{n} flips, {seen_at}, {front()}")
+    u.keybd_event(0x1B, 0, 0, 0)
+    u.keybd_event(0x1B, 0, 2, 0)
+    n = flips(2)
+    check("no flicker after it", n <= 1 and seen(40) and shown(), f"{n} flips, {seen_at}, {front()}")
 root.after(2500, lambda: [w.done(None) for w in root.winfo_children() if isinstance(w, gui.Dialog)])
 root.after(200, lambda: app.message("검사", "바에서 연 창"))
 n = flips()
