@@ -17,7 +17,7 @@ import maeshilgame_core as core
 import maeshilgame_update as updater
 import maeshilgame_win as win
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 INSTANCE_PORT = 47394          # 47392 and 47393 belong to 매실락
 
 BG = "#0d0f12"
