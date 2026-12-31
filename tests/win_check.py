@@ -123,7 +123,7 @@ def stuck():
     os._exit(1)
 
 
-watchdog = threading.Timer(200, stuck)
+watchdog = threading.Timer(230, stuck)
 watchdog.daemon = True
 watchdog.start()
 
@@ -347,6 +347,46 @@ winreg.DeleteKey(winreg.HKEY_CURRENT_USER, win.RUN_KEY)
 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, "Software\\MaeshilGameTest")
 win.RUN_KEY = real
 root.destroy()
+
+print("[bar as after login]")
+# a program of its own, started by Windows and never touched: the kind Windows refuses to raise
+alone, refused, stop = OUT / "alone.py", OUT / "refused.txt", OUT / "stop.txt"
+alone.write_text(f"""import os, sys
+os.environ["USERPROFILE"] = {str(Path.home())!r}
+sys.path.insert(0, {str(Path(gui.__file__).resolve().parent)!r})
+import tkinter as tk
+from pathlib import Path
+import maeshilgame_gui as gui, maeshilgame_win as win
+join = win._join_topmost
+def noted(*a):
+    ok = join(*a)
+    with open({str(refused)!r}, "a") as f:
+        f.write("worked " if ok else "failed ")
+    return ok
+win._join_topmost = noted
+win.dpi_aware()
+root = tk.Tk()
+app = gui.App(root, None, True)
+def end():
+    root.destroy() if Path({str(stop)!r}).exists() else root.after(300, end)
+root.after(300, end)
+root.mainloop()
+""", encoding="utf-8")
+subprocess.run(["powershell", "-NoProfile", "-Command", "Invoke-CimMethod Win32_Process -MethodName Create "
+                f"-Arguments @{{CommandLine='\"{sys.executable}\" \"{alone}\"'}} | Out-Null"], stdin=subprocess.DEVNULL)
+time.sleep(6)
+for i in range(6):
+    for key in ([0x54] if i % 2 else []) + [0x44]:            # every other time from the taskbar (Win + T)
+        for k, up in ((0x5B, 0), (key, 0), (key, 2), (0x5B, 2)):
+            u.keybd_event(k, 0, up, 0)
+        time.sleep(0.5)
+    time.sleep(1.5)
+    ImageGrab.grab().save(OUT / f"alone{i + 1}.png")
+    note = refused.read_text() if refused.exists() else "never"
+    check(f"Win+D {i + 1}", shown() or not cleared(), f"cleared={cleared()} shown={shown()} refused: {note}")
+stop.write_text("")
+time.sleep(1.5)
+check("closed again", not shown())
 log = core.LOG_FILE.read_text(encoding="utf-8")
 print(log)
 check("no errors", not errors and "실패" not in log and "오류" not in log, errors)
