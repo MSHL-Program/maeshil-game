@@ -14,7 +14,7 @@
 - `maeshilgame_win.py`: 바탕화면 목록, 파일 창, 아이콘, 실행 (ctypes). 다른 OS에선 빈 값.
 - `maeshilgame_update.py`: 자동 업데이트. `releases/latest`에서 설치 파일을 받아 크기·SHA-256을 확인하고 `/S /UPDATE /BAR`로 실행 (`/SHOW`는 0.2.0이 쓰던 것, 설치 프로그램은 계속 받아 준다). **저장소가 공개일 때만 동작한다** (앱에 토큰을 넣지 말 것). CI는 `MAESHILGAME_NO_UPDATE=1`.
 - `maeshilgame_gui.py`: tkinter 화면. `Dock`이 바탕화면 바, `App`은 목록·메뉴·대화상자·업데이트 (Tk root는 늘 숨어 있다). 사용자가 직접 켜면 바탕화면을 보여 주고(`App.show`), `--bar`(로그인·업데이트 뒤)면 다른 창을 건드리지 않는다. 한 번만 실행(포트 47394, 47392·47393은 매실락이 쓴다).
-- `tools/make_icon.py`: 아이콘 생성. `installer.nsi`(UTF-8 BOM 필수), `build.bat`, `.github/workflows/build.yml`.
+- `tools/make_icon.py`: 아이콘 생성. `tools/version_info.py`: exe 속성(이름, 버전, 만든 곳)을 만든다. 서명에 필요하다. `installer.nsi`(UTF-8 BOM 필수), `build.bat`, `.github/workflows/build.yml`.
 - 사용자 데이터: `%USERPROFILE%\.maeshilgame\` (library.json, shortcuts, images, log.txt).
 
 ## 알아 둘 것
@@ -32,6 +32,12 @@
 - **릴리스:** `VERSION`, `maeshilgame_gui.py`의 `VERSION`, `installer.nsi`의 `VERSION`을 같은 숫자로 올리고 `RELEASE_NOTES.md`를 고쳐서 `main`에 푸시한다. CI가 통과하면 `MaeshilGame-x.y.z` 릴리스를 만든다.
 - Artifacts는 쓰지 않는다. 조직 저장 용량이 꽉 차 있다. 설치 파일은 Releases에만 올린다.
 - 화면 문구는 한국어 해요체, 짧고 친근하게. 색은 매실 초록(`ACCENT #86c46b`).
+
+## 코드 서명 (소유자: 이 앱부터 서명, 2026-12)
+- 아직 서명이 없다. `CODE_SIGNING_POLICY.md`, `PRIVACY.md`는 써 두었다. 서명을 받기 전에는 "서명됨"이라고 쓰지 말 것.
+- **SignPath Foundation(무료)**: 약관이 실행 프로그램에 "확인할 수 있는 평판"을 요구한다. 2026년에 만든 별 0~4개짜리 프로젝트들이 거절됐다. 사용자와 별이 모인 뒤 신청한다.
+- **Microsoft Store(MSIX)**: 개인 등록 무료, Store가 직접 서명한다. EXE 설치 파일은 서명해 주지 않는다. MSIX로 만들면 자동 실행은 startupTask, 업데이트는 Store가 맡아야 한다.
+- 유료(Certum 오픈소스, 1년 약 69유로)는 인증서에 실명이 보인다.
 
 ## 남은 일
 - [ ] 진짜 게임(롤, Steam 등) 바로가기로 소유자 PC에서 확인.

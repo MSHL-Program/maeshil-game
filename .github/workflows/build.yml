@@ -40,11 +40,12 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install pyinstaller==6.11.1 pillow
       - name: Build exe
-        run: >
-          python -m PyInstaller --noconfirm --clean --onedir --windowed
-          --name MaeshilGame --icon icon.ico
-          --add-data "icon.ico;." --add-data "assets\mark.png;assets"
-          maeshilgame_gui.py
+        run: |
+          python tools/version_info.py build/version_info.txt
+          python -m PyInstaller --noconfirm --clean --onedir --windowed `
+            --name MaeshilGame --icon icon.ico --version-file build/version_info.txt `
+            --add-data "icon.ico;." --add-data "assets\mark.png;assets" `
+            maeshilgame_gui.py
       - name: Build installer
         run: |
           choco install nsis -y --no-progress
@@ -57,6 +58,14 @@ jobs:
           Start-Process $setup -ArgumentList "/S" -Wait
           foreach ($f in "MaeshilGame.exe","icon.ico","uninstall.exe","_internal") {
             if (-not (Test-Path "$dir\$f")) { throw "missing after install: $f" }
+          }
+          # signing needs these on every file that gets signed
+          $v = (Get-Content VERSION -Raw).Trim()
+          foreach ($f in $setup, "$dir\MaeshilGame.exe") {
+            $i = (Get-Item $f).VersionInfo
+            if ($i.ProductName.Trim() -ne "Maeshil Game" -or $i.ProductVersion.Trim() -ne $v -or $i.CompanyName.Trim() -ne "MSHL") {
+              throw "wrong name, version or maker in ${f}: $($i.ProductName) / $($i.ProductVersion) / $($i.CompanyName)"
+            }
           }
           $p = Start-Process "$dir\MaeshilGame.exe" -PassThru
           Start-Sleep 8

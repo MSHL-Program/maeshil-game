@@ -13,9 +13,11 @@ echo [1/3] 필요한 패키지 설치 중...
 python -m pip install --upgrade pyinstaller==6.11.1 pillow || goto :fail
 
 echo [2/3] MaeshilGame.exe 만드는 중...
+python tools\version_info.py build\version_info.txt || goto :fail
 python -m PyInstaller --noconfirm --clean --onedir --windowed ^
   --name MaeshilGame ^
   --icon icon.ico ^
+  --version-file build\version_info.txt ^
   --add-data "icon.ico;." ^
   --add-data "assets\mark.png;assets" ^
   maeshilgame_gui.py || goto :fail
