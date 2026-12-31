@@ -223,7 +223,11 @@ def cleared():
 
 def front():
     h = win.user32.GetForegroundWindow()
-    return f"front={win._class(h) if h else None} raised={dock.raised} cleared={cleared()}"
+    title, pid = ctypes.create_unicode_buffer(80), win.wintypes.DWORD()
+    u.GetWindowTextW(ctypes.c_void_p(h), title, 80)
+    u.GetWindowThreadProcessId(ctypes.c_void_p(h), ctypes.byref(pid))
+    whose = "ours" if pid.value == os.getpid() else pid.value
+    return f"front={win._class(h) if h else None} '{title.value}' of {whose} raised={dock.raised} cleared={cleared()}"
 
 
 u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(win.wintypes.RECT)]
@@ -257,7 +261,8 @@ pump(3)
 check("and starts the game", done.exists())
 for i in range(2):                                 # the game's window came and went: Win + D starts over
     desktop()
-    check(f"Win+D after a game, {i + 1}", seen(40) == cleared(), front())
+    ImageGrab.grab().save(OUT / f"bar_after{i + 1}.png")
+    check(f"Win+D after a game, {i + 1}", dock.raised == cleared(), front())
 note = subprocess.Popen(["mspaint"])
 pump(5)
 ImageGrab.grab().save(OUT / "bar_paint.png")
