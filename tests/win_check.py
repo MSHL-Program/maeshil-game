@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import winreg
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="매실 검사 "))
@@ -247,6 +248,33 @@ ImageGrab.grab().save(OUT / "bar_back.png")
 check("behind again after the second Win+D", not cleared() and not seen(40) and not dock.raised, front())
 desktop()
 check("and over the desktop once more", cleared() and seen(40) and seen(), front())
+
+
+def flips(seconds=3):
+    """How often the bar goes up and down: more than once is flicker."""
+    seen_states, end = [dock.raised], time.time() + seconds
+    while time.time() < end:
+        pump(0.05)
+        if dock.raised != seen_states[-1]:
+            seen_states.append(dock.raised)
+    return len(seen_states) - 1
+
+
+u.keybd_event(0x5B, 0, 0, 0)                       # the start menu over the cleared desktop
+u.keybd_event(0x5B, 0, 2, 0)
+n = flips()
+ImageGrab.grab().save(OUT / "bar_start.png")
+check("no flicker under the start menu", n <= 1, f"{n} flips, {front()}")
+u.keybd_event(0x1B, 0, 0, 0)
+u.keybd_event(0x1B, 0, 2, 0)
+n = flips()
+check("no flicker after it", n <= 1 and seen(40), f"{n} flips, {front()}")
+root.after(2500, lambda: [w.done(None) for w in root.winfo_children() if isinstance(w, gui.Dialog)])
+root.after(200, lambda: app.message("검사", "바에서 연 창"))
+n = flips()
+check("no flicker with a dialog of the bar", n <= 2, f"{n} flips, {front()}")
+if not cleared():
+    desktop()
 done.unlink()
 app.started.clear()
 b = next(b for b in dock.boxes if b[4] == "game")
@@ -271,6 +299,11 @@ note.kill()
 check("not busy on a normal desktop", not win.busy())
 check("autostart on", win.set_autostart(True, "test --bar") and win.autostart())
 check("autostart off", win.set_autostart(False) and not win.autostart())
+real, win.RUN_KEY = win.RUN_KEY, "Software\\MaeshilGameTest\\Run"      # an account without a Run key
+check("autostart on a new account", not win.autostart() and win.set_autostart(True, "x") and win.autostart())
+winreg.DeleteKey(winreg.HKEY_CURRENT_USER, win.RUN_KEY)
+winreg.DeleteKey(winreg.HKEY_CURRENT_USER, "Software\\MaeshilGameTest")
+win.RUN_KEY = real
 root.destroy()
 log = core.LOG_FILE.read_text(encoding="utf-8")
 print(log)
